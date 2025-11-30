@@ -1,0 +1,76 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: justword-content
+  profiles:
+    active: dev
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+    time-zone: Asia/Shanghai
+  config:
+    import:
+      - optional:nacos:justword-common.yaml?group=DEFAULT_GROUP&refreshEnabled=true
+      - optional:nacos:justword-content-dev.yaml?group=DEFAULT_GROUP&refreshEnabled=true
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:192.168.197.167:8848}
+        namespace: ${NACOS_NAMESPACE:public}
+      config:
+        server-addr: ${NACOS_SERVER_ADDR:192.168.197.167:8848}
+        namespace: ${NACOS_NAMESPACE:public}
+        file-extension: yaml
+#        shared-configs:
+#          - data-id: content-config.yml
+#            group: DEFAULT_GROUP
+#            refresh: true
+#          - justword-common.yaml
+  # 数据源配置已移至 Nacos 远程配置中心
+  # datasource:
+  #   driver-class-name: com.mysql.cj.jdbc.Driver
+  #   url: jdbc:mysql://${MYSQL_HOST:192.168.197.167}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:justword}?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai
+  #   username: ${MYSQL_USERNAME:root}
+  #   password: ${MYSQL_PASSWORD:123456}
+  elasticsearch:
+    uris: ${ELASTICSEARCH_URIS:http://192.168.197.167:9200}
+    username: ${ELASTICSEARCH_USERNAME:}
+    password: ${ELASTICSEARCH_PASSWORD:}
+#  main:
+#    allow-bean-definition-overriding: true
+  rabbitmq:
+    host: ${RABBITMQ_HOST:192.168.197.167}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    virtual-host: /
+    listener:
+      simple:
+        acknowledge-mode: auto
+        retry:
+          enabled: true
+          max-attempts: 3
+
+# MyBatis Plus 配置已移至 Nacos 远程配置中心
+# mybatis-plus:
+#   configuration:
+#     map-underscore-to-camel-case: true
+#     log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+#   global-config:
+#     db-config:
+#       id-type: auto
+
+
+
+# Knife4j 配置
+knife4j:
+  enable: ${SWAGGER_ENABLED:true}
+  openapi:
+    title: 只言 - 内容服务 API
+    description: 文字片段管理接口文档
+    version: 1.0.0
+    contact:
+      name: JustWord Team
+

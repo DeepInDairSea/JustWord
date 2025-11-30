@@ -1,0 +1,96 @@
+server:
+  port: 8085
+
+spring:
+  application:
+    name: justword-message
+  profiles:
+    active: dev
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+    time-zone: Asia/Shanghai
+  config:
+    import:
+      - optional:nacos:justword-common.yaml?group=DEFAULT_GROUP&refreshEnabled=true
+      - optional:nacos:justword-message-dev.yaml?group=DEFAULT_GROUP&refreshEnabled=true
+  # 数据源配置已移至 Nacos 远程配置中心（justword-common.yaml）
+  # datasource:
+  #   driver-class-name: com.mysql.cj.jdbc.Driver
+  #   url: jdbc:mysql://${MYSQL_HOST:192.168.197.167}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:justword}?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai
+  #   username: ${MYSQL_USERNAME:root}
+  #   password: ${MYSQL_PASSWORD:123456}
+  # Redis 配置已移至 Nacos 远程配置中心（justword-common.yaml）
+  # data:
+  #   redis:
+  #     host: ${REDIS_HOST:192.168.197.167}
+  #     port: ${REDIS_PORT:6379}
+  #     password: ${REDIS_PASSWORD:}
+  #     database: 0
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:192.168.197.167:8848}
+        namespace: ${NACOS_NAMESPACE:public}
+      config:
+        server-addr: ${NACOS_SERVER_ADDR:192.168.197.167:8848}
+        namespace: ${NACOS_NAMESPACE:public}
+        file-extension: yaml
+  # 数据源配置已移至 Nacos 远程配置中心
+  # datasource:
+  #   driver-class-name: com.mysql.cj.jdbc.Driver
+  #   url: jdbc:mysql://${MYSQL_HOST:192.168.197.167}:${MYSQL_PORT:3306}/${MYSQL_DATABASE:justword}?useUnicode=true&characterEncoding=utf8&useSSL=false&serverTimezone=Asia/Shanghai
+  #   username: ${MYSQL_USERNAME:root}
+  #   password: ${MYSQL_PASSWORD:123456}
+  # Redis 配置已移至 Nacos 远程配置中心
+  # data:
+  #   redis:
+  #     host: ${REDIS_HOST:192.168.197.167}
+  #     port: ${REDIS_PORT:6379}
+  #     password: ${REDIS_PASSWORD:}
+  #     database: 0
+  rabbitmq:
+    host: ${RABBITMQ_HOST:192.168.197.167}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    virtual-host: /
+    listener:
+      simple:
+        acknowledge-mode: auto
+        retry:
+          enabled: true
+          max-attempts: 3
+
+# MyBatis Plus 配置
+mybatis-plus:
+  mapper-locations: classpath:mapper/**/*.xml
+  type-aliases-package: com.justword.message.entity
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  global-config:
+    db-config:
+      id-type: auto
+
+# 消息服务配置
+message:
+  # 消息保留天数
+  retention-days: 3
+  # 心跳间隔（秒）
+  heartbeat-interval: 30
+  # WebSocket 路径
+  websocket:
+    path: /ws/message
+    allowed-origins: "*"
+
+# Knife4j 配置
+knife4j:
+  enable: ${SWAGGER_ENABLED:true}
+  openapi:
+    title: 只言 - 消息服务 API
+    description: 即时消息管理接口文档
+    version: 1.0.0
+    contact:
+      name: JustWord Team
+

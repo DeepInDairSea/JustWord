@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.justword.message.mapper.MessageMapper">
+    
+    <!-- 查询用户未接收的消息 -->
+    <select id="selectUnreceivedMessages" resultType="Message">
+        SELECT * FROM messages
+        WHERE receiver_id = #{receiverId}
+          AND status = #{status}
+          AND create_time &gt;= #{startTime}
+        ORDER BY create_time ASC
+    </select>
+    
+    <!-- 查询两个用户之间的消息历史 -->
+    <select id="selectConversationMessages" resultType="Message">
+        SELECT * FROM messages
+        WHERE ((sender_id = #{userId1} AND receiver_id = #{userId2})
+           OR (sender_id = #{userId2} AND receiver_id = #{userId1}))
+        ORDER BY create_time DESC
+        LIMIT #{limit}
+    </select>
+    
+    <!-- 删除过期消息 -->
+    <delete id="deleteExpiredMessages">
+        DELETE FROM messages
+        WHERE create_time &lt; #{expireTime}
+    </delete>
+    
+</mapper>
+

@@ -1,0 +1,53 @@
+# Gateway 路由配置示例
+# 在 Nacos 配置中心创建 Data ID: gateway-config.yml, Group: DEFAULT_GROUP
+
+spring:
+  cloud:
+    gateway:
+      routes:
+        - id: justword-auth
+          uri: lb://justword-auth
+          predicates:
+            - Path=/api/auth/**
+          filters:
+            - StripPrefix=1
+        - id: justword-user
+          uri: lb://justword-user
+          predicates:
+            - Path=/api/user/**
+          filters:
+            - StripPrefix=1
+        - id: justword-content
+          uri: lb://justword-content
+          predicates:
+            - Path=/api/content/**
+          filters:
+            - StripPrefix=1
+        - id: justword-message
+          uri: lb://justword-message
+          predicates:
+            - Path=/api/message/**
+          filters:
+            - StripPrefix=1
+        - id: justword-message-connection
+          uri: lb://justword-message
+          predicates:
+            - Path=/api/connection/**
+          filters:
+            - StripPrefix=1
+        # WebSocket 路由配置
+        - id: justword-message-websocket
+          uri: lb://justword-message
+          predicates:
+            - Path=/ws/**
+          filters:
+            - StripPrefix=0
+      # CORS 全局配置（支持 WebSocket 连接）
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowed-origin-patterns: "*"
+            allowed-methods: "*"
+            allowed-headers: "*"
+            allow-credentials: true
+

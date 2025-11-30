@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.justword.message.mapper.UserConnectionMapper">
+    
+    <!-- 根据用户ID查询连接信息 -->
+    <select id="selectByUserId" resultType="UserConnection">
+        SELECT * FROM user_connections
+        WHERE user_id = #{userId}
+        ORDER BY id DESC
+        LIMIT 1
+    </select>
+    
+    <!-- 根据连接ID查询连接信息 -->
+    <select id="selectByConnectionId" resultType="UserConnection">
+        SELECT * FROM user_connections
+        WHERE connection_id = #{connectionId}
+        LIMIT 1
+    </select>
+    
+    <!-- 更新用户在线状态 -->
+    <update id="updateOnlineStatus">
+        UPDATE user_connections
+        SET online_status = #{status},
+            last_active_time = NOW()
+        WHERE user_id = #{userId}
+    </update>
+    
+</mapper>
+

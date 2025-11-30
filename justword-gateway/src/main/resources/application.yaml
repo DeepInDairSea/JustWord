@@ -1,0 +1,59 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: justword-gateway
+  config:
+    import: optional:nacos:justword-gateway-config.yaml?group=DEFAULT_GROUP&refreshEnabled=true
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:192.168.197.167:8848}
+        namespace: ${NACOS_NAMESPACE:public}
+      config:
+        server-addr: ${NACOS_SERVER_ADDR:192.168.197.167:8848}
+        namespace: ${NACOS_NAMESPACE:public}
+        file-extension: yaml
+        import-check:
+          enabled: false
+#    gateway:
+#      routes:
+#        - id: justword-auth
+#          uri: lb://justword-auth
+#          predicates:
+#            - Path=/api/auth/**
+#          filters:
+#            - StripPrefix=1
+#        - id: justword-user
+#          uri: lb://justword-user
+#          predicates:
+#            - Path=/api/user/**
+#          filters:
+#            - StripPrefix=1
+#        - id: justword-content
+#          uri: lb://justword-content
+#          predicates:
+#            - Path=/api/content/**
+#          filters:
+#            - StripPrefix=1
+#      globalcors:
+#        cors-configurations:
+#          '[/**]':
+#            allowed-origins: "*"
+#            allowed-methods: "*"
+#            allowed-headers: "*"
+#            allow-credentials: true
+  data:
+    redis:
+      host: ${REDIS_HOST:192.168.197.167}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: 0
+      timeout: 3000ms
+      lettuce:
+        pool:
+          max-active: 8
+          max-idle: 8
+          min-idle: 0
+

@@ -1,0 +1,1396 @@
+<template>
+  <div class="user-center" :style="{ backgroundImage: `url(${selectedBackground})` }">
+    <el-container>
+      <el-header class="header">
+        <div class="header-content">
+          <div class="header-left">
+            <el-button class="back-btn" @click="$router.back()" :icon="ArrowLeft">
+              返回
+            </el-button>
+            <h2>{{ isLikeMode ? '我的点赞' : isFavoriteMode ? '我的收藏' : '个人主页' }}</h2>
+          </div>
+        </div>
+      </el-header>
+
+      <el-main class="main-content">
+        <div class="profile-wrapper" v-loading="loadingUser">
+          <div class="cover"></div>
+          <div class="profile-info">
+            <div class="profile-main">
+              <div class="avatar-area">
+                <el-avatar :src="user?.avatar" :size="120" class="avatar-border" />
+                <el-tag v-if="isSelf" type="danger" effect="dark" class="self-badge">ME</el-tag>
+              </div>
+              <div class="info-content">
+                <div class="info-header">
+                  <div>
+                    <div class="nickname">{{ user?.nickname || user?.username }}</div>
+                    <div class="username">@{{ user?.username }}</div>
+                  </div>
+                  <template v-if="!isSelf">
+                    <el-button
+                      :type="isFollowing ? 'default' : 'primary'"
+                      :loading="followLoading"
+                      class="follow-btn"
+                      @click="toggleFollow"
+                    >
+                      {{ isFollowing ? '已关注' : '关注' }}
+                    </el-button>
+                  </template>
+                </div>
+                <p class="bio">{{ user?.bio || '这位用户还没有简介~' }}</p>
+              </div>
+            </div>
+            <div class="meta-grid">
+              <div class="meta-item">
+                <span class="label">昵称</span>
+                <span class="value">{{ user?.nickname || '未设置' }}</span>
+              </div>
+              <div class="meta-item">
+                <span class="label">邮箱</span>
+                <span class="value">{{ user?.email || '未绑定' }}</span>
+              </div>
+              <div class="meta-item">
+                <span class="label">言龄</span>
+                <span class="value">{{ getWordAge(user?.createTime) }}</span>
+              </div>
+              <div class="meta-item">
+                <span class="label">最新发布</span>
+                <span class="value">{{ formatDate(user?.updateTime) }}</span>
+              </div>
+            </div>
+          <el-button
+            v-if="isSelf"
+            class="edit-floating-btn"
+            @click="$router.push('/profile')"
+          >
+            编辑资料
+          </el-button>
+          </div>
+        </div>
+
+        <div class="content-wrapper">
+          <!-- 搜索和筛选区域 -->
+          <div class="search-filter-section">
+            <!-- 搜索框 -->
+            <div class="search-box">
+              <el-input
+                v-model="searchKeyword"
+                placeholder="搜索内容..."
+                clearable
+                @clear="handleClear"
+                @keyup.enter="confirmSearch"
+              >
+                <template #prefix>
+                  <el-icon><Search /></el-icon>
+                </template>
+                <template #append>
+                  <el-button class="confirm-btn" type="danger" @click="confirmSearch">搜索</el-button>
+                </template>
+              </el-input>
+            </div>
+
+            <!-- 条件查询和排序 -->
+            <div class="filter-controls">
+              <el-select
+                v-model="filterType"
+                placeholder="内容类型"
+                clearable
+                @change="handleFilterChange"
+              >
+                <el-option label="全部类型" value="" />
+                <el-option label="文字" value="text" />
+                <el-option label="图片" value="image" />
+                <el-option label="视频" value="video" />
+              </el-select>
+
+              <el-date-picker
+                v-model="dateRange"
+                type="daterange"
+                range-separator="至"
+                start-placeholder="开始日期"
+                end-placeholder="结束日期"
+                @change="handleFilterChange"
+              />
+
+              <el-select
+                v-model="sortBy"
+                placeholder="排序方式"
+                @change="handleFilterChange"
+              >
+                <el-option label="最新发布" value="createTime_desc" />
+                <el-option label="最早发布" value="createTime_asc" />
+                <el-option label="热度最高" value="viewCount_desc" />
+                <el-option label="点赞最多" value="likeCount_desc" />
+              </el-select>
+            </div>
+          </div>
+
+          <div class="content-list" v-loading="loadingContent">
+            <el-empty v-if="contents.length === 0 && !loadingContent" :description="isLikeMode ? '暂无点赞内容' : isFavoriteMode ? '暂无收藏内容' : '暂无发布内容'" />
+
+            <el-card
+              v-for="item in contents"
+              :key="item.id"
+              class="content-card"
+              shadow="never"
+            >
+              <div class="content-header">
+                <div class="content-time">{{ formatTime(item.createTime) }}</div>
+                <el-button
+                  v-if="isFavoriteMode"
+                  type="danger"
+                  link
+                  size="small"
+                  @click="handleUnfavorite(item.id)"
+                  :loading="unfavoriteLoading[item.id]"
+                >
+                  <el-icon><StarFilled /></el-icon>
+                  取消收藏
+                </el-button>
+                <el-button
+                  v-if="isLikeMode"
+                  type="danger"
+                  link
+                  size="small"
+                  @click="handleUnlike(item.id)"
+                  :loading="unlikeLoading[item.id]"
+                >
+                  <el-icon><StarFilled /></el-icon>
+                  取消点赞
+                </el-button>
+              </div>
+              <div class="content-text">
+                <span v-if="item.highlightedText" v-html="item.highlightedText"></span>
+                <span v-else>{{ item.text }}</span>
+              </div>
+              <div class="content-footer">
+                <span class="stat-item">
+                  <el-icon><View /></el-icon>
+                  {{ item.viewCount }}
+                </span>
+                <span
+                  v-if="userStore.isLoggedIn"
+                  class="stat-item like-item"
+                  :class="{ 'is-liked': likeStatus[item.id] }"
+                  @click.stop="toggleLike(item.id)"
+                >
+                  <el-icon class="like-icon">
+                    <!-- 已点赞：实心大拇指 -->
+                    <svg v-if="likeStatus[item.id]" viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
+                      <path d="M7.5 21H2a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h2.5l1.5-4.5c.3-1 1.2-1.7 2.2-1.7h.6c.3 0 .6.1.8.3l4.4 3.7c.3.3.5.7.5 1.1v8.1c0 .8-.6 1.4-1.4 1.4h-4.7zm13-6h-3.5c-.3 0-.5.2-.5.5v5c0 .3.2.5.5.5h3.5c.8 0 1.5-.7 1.5-1.5v-3c0-.8-.7-1.5-1.5-1.5z"/>
+                    </svg>
+                    <!-- 未点赞：空心大拇指 -->
+                    <svg v-else viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
+                      <path d="M7.5 21H2a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h2.5l1.5-4.5c.3-1 1.2-1.7 2.2-1.7h.6c.3 0 .6.1.8.3l4.4 3.7c.3.3.5.7.5 1.1v8.1c0 .8-.6 1.4-1.4 1.4h-4.7zm13-6h-3.5c-.3 0-.5.2-.5.5v5c0 .3.2.5.5.5h3.5c.8 0 1.5-.7 1.5-1.5v-3c0-.8-.7-1.5-1.5-1.5z"/>
+                    </svg>
+                  </el-icon>
+                  {{ item.likeCount ?? 0 }}
+                </span>
+                <span
+                  v-else
+                  class="stat-item"
+                >
+                  <el-icon class="like-icon">
+                    <svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
+                      <path d="M7.5 21H2a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h2.5l1.5-4.5c.3-1 1.2-1.7 2.2-1.7h.6c.3 0 .6.1.8.3l4.4 3.7c.3.3.5.7.5 1.1v8.1c0 .8-.6 1.4-1.4 1.4h-4.7zm13-6h-3.5c-.3 0-.5.2-.5.5v5c0 .3.2.5.5.5h3.5c.8 0 1.5-.7 1.5-1.5v-3c0-.8-.7-1.5-1.5-1.5z"/>
+                    </svg>
+                  </el-icon>
+                  {{ item.likeCount ?? 0 }}
+                </span>
+                <span
+                  v-if="userStore.isLoggedIn && (isLikeMode || !isFavoriteMode)"
+                  class="stat-item favorite-item"
+                  :class="{ 'is-favorited': favoriteStatus[item.id] }"
+                  @click.stop="toggleFavorite(item.id)"
+                >
+                  <el-icon>
+                    <StarFilled v-if="favoriteStatus[item.id]" />
+                    <Star v-else />
+                  </el-icon>
+                  {{ favoriteCounts[item.id] ?? 0 }}
+                </span>
+              </div>
+            </el-card>
+            <!-- todo -->
+          </div>
+        </div>
+      </el-main>
+
+      <teleport to="body">
+        <el-pagination
+          v-if="total > 0"
+          v-model:current-page="currentPage"
+          v-model:page-size="pageSize"
+          :total="total"
+          :page-sizes="[5, 10, 20]"
+          layout="total, sizes, prev, pager, next"
+          @current-change="loadContents"
+          @size-change="handleSizeChange"
+          :class="['pagination', { 'pagination-bounce': paginationBounce }]"
+        />
+      </teleport>
+    </el-container>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowLeft, View, Star, StarFilled, Search } from '@element-plus/icons-vue'
+
+// 随机背景图片
+const backgroundImages = [
+  'https://d00.paixin.com/thumbs/1683844/23082334/staff_1024.jpg',
+  'https://bpic.588ku.com/video_listen/588ku_pic/24/05/10/8e9c7670704dee84e3f4b80dd487b6f7_snapshot_t0.jpg'
+]
+const selectedBackground = ref(backgroundImages[Math.floor(Math.random() * backgroundImages.length)])
+import { useUserStore } from '@/stores/user'
+import { getUserById, followUser, unfollowUser } from '@/api/user'
+import { getUserContentList } from '@/api/content'
+import { getFavoriteContents, removeFavorite, addFavorite } from '@/api/favorite'
+import { getLikeContents, removeLike, addLike } from '@/api/like'
+import { batchGetContentStatus } from '@/api/contentStatus'
+import type { User } from '@/types/user'
+import type { Content } from '@/types/content'
+
+const route = useRoute()
+const router = useRouter()
+const userStore = useUserStore()
+
+const user = ref<User | null>(null)
+const loadingUser = ref(false)
+const followLoading = ref(false)
+const loadingContent = ref(false)
+const contents = ref<Content[]>([])
+const currentPage = ref(1)
+const pageSize = ref(10)
+const total = ref(0)
+const isFollowing = ref(false)
+const paginationBounce = ref(false)
+const paginationPanelBounceTimer = ref<number | undefined>(undefined)
+const unfavoriteLoading = ref<Record<number, boolean>>({})
+const unlikeLoading = ref<Record<number, boolean>>({})
+
+// 收藏和点赞状态
+const favoriteStatus = ref<Record<number, boolean>>({})
+const favoriteCounts = ref<Record<number, number>>({})
+const likeStatus = ref<Record<number, boolean>>({})
+
+// 搜索和筛选相关
+const searchKeyword = ref('')
+const filterType = ref('')
+const dateRange = ref<[Date, Date] | null>(null)
+const sortBy = ref('createTime_desc')
+
+const viewedUserIdRef = ref<number | null>(null)
+const viewedUserId = computed(() => {
+  // 收藏模式或点赞模式下，使用当前登录用户ID
+  if ((isFavoriteMode.value || isLikeMode.value) && userStore.user?.id) {
+    return userStore.user.id
+  }
+  // 个人主页模式：优先使用路由参数，其次使用 ref
+  const routeId = Number(route.params.id || route.query.id)
+  if (routeId) {
+    return routeId
+  }
+  return viewedUserIdRef.value
+})
+const isSelf = computed(() => viewedUserId.value === userStore.user?.id)
+const isFavoriteMode = computed(() => route.query.mode === 'favorites' || route.path.includes('/favorites'))
+const isLikeMode = computed(() => route.query.mode === 'likes' || route.path.includes('/likes'))
+
+const loadUser = async () => {
+  // 收藏模式或点赞模式下，使用当前登录用户的信息
+  if (isFavoriteMode.value || isLikeMode.value) {
+    if (!userStore.user?.id) {
+      ElMessage.error('请先登录')
+      router.push('/login')
+      return
+    }
+    viewedUserIdRef.value = userStore.user.id
+    // 收藏模式或点赞模式下，直接使用 localStorage 的用户信息，不向后端请求
+    user.value = userStore.user
+    isFollowing.value = false // 自己不能关注自己
+    return
+  }
+  
+  // 查看自己的主页时，也使用 localStorage 的用户信息
+  const targetUserId = Number(route.params.id || route.query.id)
+  if (targetUserId && userStore.user?.id === targetUserId) {
+    // 查看自己的主页，使用 localStorage 的用户信息
+    viewedUserIdRef.value = targetUserId
+    user.value = userStore.user
+    isFollowing.value = false
+    return
+  }
+  
+  // 查看其他用户的主页，需要向后端请求
+  if (targetUserId) {
+    viewedUserIdRef.value = targetUserId
+  }
+  
+  if (!viewedUserId.value) {
+    ElMessage.error('无效的用户信息')
+    router.back()
+    return
+  }
+  loadingUser.value = true
+  try {
+    const response = await getUserById(viewedUserId.value)
+    const payload = (response.data as any)?.data ?? response.data
+    user.value = payload
+    isFollowing.value = !!payload?.isFollowing
+  } catch {
+    ElMessage.error('加载用户信息失败')
+  } finally {
+    loadingUser.value = false
+  }
+}
+
+const loadContents = async () => {
+  loadingContent.value = true
+  try {
+    const filters = buildQueryParams()
+    
+    if (isFavoriteMode.value) {
+      // 加载收藏内容
+      const response = await getFavoriteContents(currentPage.value, pageSize.value, filters)
+      const resData: any = (response as any)?.data ?? response
+      const payload: any = resData?.data ?? resData
+      
+      // 处理高亮文本：将 <mark> 标签替换为橘色高亮样式
+      const rawList = payload?.list ?? payload?.records ?? []
+      contents.value = rawList.map((content: any) => {
+        if (content.text && content.text.includes('<mark>')) {
+          // 将 <mark> 标签替换为带橘色样式的 span
+          content.highlightedText = content.text
+            .replace(/<mark>/g, '<span class="highlight-keyword">')
+            .replace(/<\/mark>/g, '</span>')
+        }
+        return content
+      })
+      total.value = payload?.total ?? 0
+
+      // 批量加载点赞和收藏状态/数量
+      if (userStore.isLoggedIn && contents.value.length > 0) {
+        await loadContentStatus()
+      } else {
+        favoriteStatus.value = {}
+        favoriteCounts.value = {}
+        likeStatus.value = {}
+      }
+    } else if (isLikeMode.value) {
+      // 加载点赞内容
+      const response = await getLikeContents(currentPage.value, pageSize.value, filters)
+      const resData: any = (response as any)?.data ?? response
+      const payload: any = resData?.data ?? resData
+      
+      // 处理高亮文本：将 <mark> 标签替换为橘色高亮样式
+      const rawList = payload?.list ?? payload?.records ?? []
+      contents.value = rawList.map((content: any) => {
+        if (content.text && content.text.includes('<mark>')) {
+          // 将 <mark> 标签替换为带橘色样式的 span
+          content.highlightedText = content.text
+            .replace(/<mark>/g, '<span class="highlight-keyword">')
+            .replace(/<\/mark>/g, '</span>')
+        }
+        return content
+      })
+      total.value = payload?.total ?? 0
+
+      // 批量加载点赞和收藏状态/数量
+      if (userStore.isLoggedIn && contents.value.length > 0) {
+        await loadContentStatus()
+      } else {
+        favoriteStatus.value = {}
+        favoriteCounts.value = {}
+        likeStatus.value = {}
+      }
+    } else {
+      // 加载用户内容
+      if (!viewedUserId.value) return
+      const filters = buildQueryParams()
+
+      const response = await getUserContentList(
+        viewedUserId.value,
+        currentPage.value,
+        pageSize.value,
+        filters
+      )
+      const resData: any = (response as any)?.data ?? response
+      const payload: any = resData?.data ?? resData
+
+      contents.value = payload?.list ?? payload?.records ?? []
+      // 取 PageInfo 的 total（data.total）
+      total.value = payload?.total ?? 0
+
+      // 批量加载点赞和收藏状态/数量
+      if (userStore.isLoggedIn && contents.value.length > 0) {
+        await loadContentStatus()
+      } else {
+        favoriteStatus.value = {}
+        favoriteCounts.value = {}
+        likeStatus.value = {}
+      }
+    }
+  } catch {
+    let errorMsg = '加载内容失败'
+    if (isFavoriteMode.value) {
+      errorMsg = '加载收藏内容失败'
+    } else if (isLikeMode.value) {
+      errorMsg = '加载点赞内容失败'
+    }
+    ElMessage.error(errorMsg)
+  } finally {
+    loadingContent.value = false
+  }
+}
+
+const buildQueryParams = () => {
+  const params: Record<string, any> = {}
+
+  if (searchKeyword.value) {
+    params.keyword = searchKeyword.value
+  }
+
+  if (filterType.value) {
+    params.type = filterType.value
+  }
+
+  if (dateRange.value && dateRange.value.length === 2) {
+    params.startDate = dateRange.value[0].toISOString().split('T')[0]
+    params.endDate = dateRange.value[1].toISOString().split('T')[0]
+  }
+
+  if (sortBy.value) {
+    const [field, order] = sortBy.value.split('_')
+    params.sortBy = field
+    params.sortOrder = order.toUpperCase()
+  }
+
+  return params
+}
+
+// 清空输入框时触发搜索
+const handleClear = () => {
+  currentPage.value = 1
+  loadContents()
+}
+
+const handleFilterChange = () => {
+  currentPage.value = 1
+  loadContents()
+}
+
+// 点击搜索按钮或按 Enter 键时触发搜索
+const confirmSearch = () => {
+  currentPage.value = 1
+  loadContents()
+}
+
+const handleSizeChange = (size: number) => {
+  pageSize.value = size
+  currentPage.value = 1
+  loadContents()
+}
+
+const toggleFollow = async () => {
+  if (!userStore.isLoggedIn) {
+    ElMessageBox.confirm('登录后才能关注用户，是否前往登录？', '提示')
+      .then(() => router.push('/login'))
+      .catch(() => null)
+    return
+  }
+  if (isSelf.value || !viewedUserId.value) return
+
+  followLoading.value = true
+  try {
+    if (isFollowing.value) {
+      await unfollowUser(viewedUserId.value)
+      isFollowing.value = false
+      ElMessage.success('已取消关注')
+    } else {
+      await followUser(viewedUserId.value)
+      isFollowing.value = true
+      ElMessage.success('关注成功')
+    }
+  } catch {
+    ElMessage.error('操作失败，请稍后重试')
+  } finally {
+    followLoading.value = false
+  }
+}
+
+const formatTime = (time: string) => {
+  const date = new Date(time)
+  return date.toLocaleString('zh-CN')
+}
+
+// 取消收藏
+const handleUnfavorite = async (contentId: number) => {
+  if (!userStore.isLoggedIn) {
+    ElMessage.warning('请先登录')
+    return
+  }
+
+  unfavoriteLoading.value[contentId] = true
+  try {
+    await removeFavorite(contentId)
+    ElMessage.success('已取消收藏')
+    
+    // 从列表中移除该项
+    const index = contents.value.findIndex(item => item.id === contentId)
+    if (index > -1) {
+      contents.value.splice(index, 1)
+      total.value = Math.max(0, total.value - 1)
+      
+      // 如果当前页没有内容了，且不是第一页，则跳转到上一页
+      if (contents.value.length === 0 && currentPage.value > 1) {
+        currentPage.value -= 1
+        loadContents()
+      }
+    }
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.message || '取消收藏失败')
+  } finally {
+    unfavoriteLoading.value[contentId] = false
+  }
+}
+
+// 取消点赞
+const handleUnlike = async (contentId: number) => {
+  if (!userStore.isLoggedIn) {
+    ElMessage.warning('请先登录')
+    return
+  }
+
+  unlikeLoading.value[contentId] = true
+  try {
+    await removeLike(contentId)
+    ElMessage.success('已取消点赞')
+    
+    // 更新点赞状态
+    likeStatus.value[contentId] = false
+    // 更新本地 likeCount
+    const content = contents.value.find(c => c.id === contentId)
+    if (content) {
+      content.likeCount = Math.max(0, (content.likeCount || 0) - 1)
+    }
+    
+    // 从列表中移除该项
+    const index = contents.value.findIndex(item => item.id === contentId)
+    if (index > -1) {
+      contents.value.splice(index, 1)
+      total.value = Math.max(0, total.value - 1)
+      
+      // 如果当前页没有内容了，且不是第一页，则跳转到上一页
+      if (contents.value.length === 0 && currentPage.value > 1) {
+        currentPage.value -= 1
+        loadContents()
+      }
+    }
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.message || '取消点赞失败')
+  } finally {
+    unlikeLoading.value[contentId] = false
+  }
+}
+
+// 切换收藏状态
+const toggleFavorite = async (contentId: number) => {
+  if (!userStore.isLoggedIn) {
+    ElMessage.warning('请先登录')
+    return
+  }
+
+  const isFavorited = favoriteStatus.value[contentId]
+  
+  try {
+    if (isFavorited) {
+      await removeFavorite(contentId)
+      favoriteStatus.value[contentId] = false
+      favoriteCounts.value[contentId] = (favoriteCounts.value[contentId] || 1) - 1
+      ElMessage.success('已取消收藏')
+    } else {
+      await addFavorite(contentId)
+      favoriteStatus.value[contentId] = true
+      favoriteCounts.value[contentId] = (favoriteCounts.value[contentId] || 0) + 1
+      ElMessage.success('收藏成功')
+    }
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.message || '操作失败')
+  }
+}
+
+// 切换点赞状态
+const toggleLike = async (contentId: number) => {
+  if (!userStore.isLoggedIn) {
+    ElMessage.warning('请先登录')
+    return
+  }
+
+  const isLiked = likeStatus.value[contentId]
+  const content = contents.value.find(c => c.id === contentId)
+  if (!content) return
+  
+  try {
+    if (isLiked) {
+      await removeLike(contentId)
+      likeStatus.value[contentId] = false
+      // 更新本地 likeCount
+      content.likeCount = Math.max(0, (content.likeCount || 0) - 1)
+      ElMessage.success('已取消点赞')
+    } else {
+      await addLike(contentId)
+      likeStatus.value[contentId] = true
+      // 更新本地 likeCount
+      content.likeCount = (content.likeCount || 0) + 1
+      ElMessage.success('点赞成功')
+    }
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.message || '操作失败')
+  }
+}
+
+// 加载内容状态（收藏和点赞）
+const loadContentStatus = async () => {
+  if (contents.value.length === 0) return
+  
+  try {
+    const contentIds = contents.value.map(content => content.id)
+    const response = await batchGetContentStatus(contentIds)
+    const data = (response.data as any)?.data ?? response.data
+    
+    // 更新收藏状态
+    if (data.favoriteStatus) {
+      Object.assign(favoriteStatus.value, data.favoriteStatus)
+    }
+    
+    // 更新点赞状态
+    if (data.likeStatus) {
+      Object.assign(likeStatus.value, data.likeStatus)
+    }
+    
+    // 更新收藏数量
+    if (data.favoriteCounts) {
+      Object.assign(favoriteCounts.value, data.favoriteCounts)
+    }
+  } catch (error) {
+    console.error('加载内容状态失败:', error)
+    // 失败时设置默认值
+    contents.value.forEach(content => {
+      if (!(content.id in favoriteStatus.value)) {
+        favoriteStatus.value[content.id] = false
+      }
+      if (!(content.id in likeStatus.value)) {
+        likeStatus.value[content.id] = false
+      }
+      if (!(content.id in favoriteCounts.value)) {
+        favoriteCounts.value[content.id] = 0
+      }
+    })
+  }
+}
+
+const formatDate = (time?: string) => {
+  if (!time) return '--'
+  const date = new Date(time)
+  return date.toLocaleDateString('zh-CN')
+}
+const triggerPaginationBounce = () => {
+  paginationBounce.value = false
+  window.requestAnimationFrame(() => {
+    paginationBounce.value = true
+    if (paginationPanelBounceTimer.value !== undefined) {
+      window.clearTimeout(paginationPanelBounceTimer.value)
+    }
+    paginationPanelBounceTimer.value = window.setTimeout(() => {
+      paginationBounce.value = false
+    }, 300)
+  })
+}
+
+
+const getWordAge = (time?: string) => {
+  if (!time) return '--'
+  const start = new Date(time).getTime()
+  if (Number.isNaN(start)) return '--'
+  const now = Date.now()
+  const diff = Math.max(0, now - start)
+  const dayMs = 1000 * 60 * 60 * 24
+  const totalDays = Math.max(1, Math.ceil(diff / dayMs))
+
+  let remaining = totalDays
+  const years = Math.floor(remaining / 365)
+  remaining -= years * 365
+  const months = Math.floor(remaining / 30)
+  remaining -= months * 30
+  const days = remaining
+
+  const parts: string[] = []
+  if (years > 0) parts.push(`${years}年`)
+  if (months > 0) parts.push(`${months}月`)
+  if (days > 0 || parts.length === 0) {
+    parts.push(`${Math.max(1, days)}天`)
+  }
+  return parts.join('')
+}
+
+watch(
+  () => viewedUserId.value,
+  () => {
+    currentPage.value = 1
+    loadUser()
+    loadContents()
+  },
+  { immediate: true }
+)
+
+// 监听内容列表变化，加载状态
+watch(
+  () => contents.value.length,
+  async () => {
+    if (contents.value.length > 0) {
+      await loadContentStatus()
+    }
+  }
+)
+
+const handleGlobalWheel = () => {
+  triggerPaginationBounce()
+}
+
+onMounted(async () => {
+  if (!userStore.user) {
+    await userStore.fetchUserInfo().catch(() => null)
+  }
+  window.addEventListener('wheel', handleGlobalWheel, { passive: true })
+})
+
+onBeforeUnmount(() => {
+  if (paginationPanelBounceTimer.value !== undefined) {
+    window.clearTimeout(paginationPanelBounceTimer.value)
+  }
+  window.removeEventListener('wheel', handleGlobalWheel)
+})
+</script>
+
+<style scoped lang="scss">
+.user-center {
+  min-height: 100vh;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+  position: relative;
+  
+  /* 确保所有模块浮于背景之上 */
+  &::before {
+    content: '';
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 0;
+    pointer-events: none;
+  }
+  
+  > * {
+    position: relative;
+    z-index: 1;
+  }
+}
+
+.header {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.92), rgba(255, 245, 245, 0.92));
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.4);
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding: 12px 0;
+  height: 88px;
+  line-height: 1;
+
+  .header-content {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .header-left {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+
+    h2 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 600;
+      color: #212121;
+    }
+  }
+
+  .back-btn {
+    font-size: 14px;
+    color: #d32f2f;
+    border-radius: 999px;
+    padding: 6px 14px;
+    border: 1px solid #ffd4d4;
+    background: #fff;
+    box-shadow: 0 6px 18px rgba(211, 47, 47, 0.15);
+
+    &:hover {
+      background: #fff5f5;
+      color: #b71c1c;
+    }
+  }
+}
+
+.main-content {
+  padding: 40px 0 80px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.profile-wrapper {
+  width: min(1080px, 100%);
+  background: #fff;
+  border-radius: 20px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+  margin-bottom: 32px;
+  position: relative;
+
+  .cover {
+    height: 200px;
+    background: linear-gradient(120deg, #ff8a80, #ff5252);
+  }
+}
+
+.profile-info {
+  width: 100%;
+  padding: 0 32px 36px;
+  margin-top: -60px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.profile-main {
+  display: flex;
+  gap: 24px;
+  align-items: flex-start;
+}
+
+.avatar-area {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  transform: translateY(-28px);
+}
+
+.avatar-border {
+  border: 6px solid #fff;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
+}
+
+.self-badge {
+  border-radius: 999px;
+  letter-spacing: 1px;
+}
+
+.info-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 20px;
+
+  .info-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+  }
+
+  .nickname {
+    font-size: 28px;
+    font-weight: 600;
+    color: #212121;
+  }
+
+  .username {
+    color: #9e9e9e;
+    font-size: 14px;
+    margin-top: 6px;
+  }
+}
+
+.bio {
+  margin: 0;
+  color: #424242;
+  line-height: 1.8;
+  font-size: 15px;
+}
+
+.follow-btn {
+  min-width: 120px;
+}
+
+.edit-floating-btn {
+  position: absolute;
+  top: 26px;
+  right: 36px;
+  border-radius: 999px;
+  padding: 8px 20px;
+  border: 1px solid #ffd4d4;
+  color: #d32f2f;
+  background: #fff;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.12);
+
+  &:hover {
+    background: #fff5f5;
+    color: #b71c1c;
+  }
+}
+
+.meta-grid {
+  display: flex;
+  gap: 12px;
+  padding-top: 14px;
+  margin-top: 6px;
+  border-top: 1px dashed #f0f0f0;
+  justify-content: center;
+  flex-wrap: nowrap;
+  max-width: 760px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.meta-item {
+  flex: 0 0 170px;
+  max-width: 170px;
+  background: #fff5f5;
+  border-radius: 16px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid #fde2e2;
+
+  .label {
+    font-size: 12px;
+    color: #d32f2f;
+    letter-spacing: 1px;
+  }
+
+  .value {
+    font-size: 13px;
+    color: #424242;
+    word-break: break-all;
+  }
+}
+
+.content-wrapper {
+  width: min(1080px, 100%);
+}
+
+.search-filter-section {
+  background: #fff;
+  border-radius: 16px;
+  padding: 24px;
+  margin-bottom: 24px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.05);
+  border: 2px solid #FCE4E4;
+
+  .search-box {
+    margin-bottom: 20px;
+
+    :deep(.el-input) {
+      font-size: 14px;
+
+      .el-input__wrapper {
+        border-radius: 8px;
+        border: 1px solid #FAD4D4;
+        box-shadow: none;
+
+        &:hover {
+          border-color: #EF9A9A;
+        }
+
+        &.is-focus {
+          border-color: #D32F2F;
+          box-shadow: 0 0 0 1px rgba(211, 47, 47, 0.08) inset;
+        }
+      }
+
+      .el-input__prefix .el-icon {
+        color: #D32F2F;
+      }
+    }
+
+    .confirm-btn {
+      background-color: #D32F2F;
+      border-color: #D32F2F;
+      color: #fff;
+
+      &:hover,
+      &:focus {
+        background-color: #B71C1C;
+        border-color: #B71C1C;
+      }
+    }
+  }
+
+  .filter-controls {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+
+    :deep(.el-select .el-input__wrapper),
+    :deep(.el-date-editor.el-input__wrapper),
+    :deep(.el-date-editor .el-input__wrapper) {
+      border-radius: 8px;
+      border: 1px solid #FAD4D4;
+      box-shadow: none;
+
+      &:hover {
+        border-color: #EF9A9A;
+      }
+
+      &.is-focus,
+      &.is-active {
+        border-color: #D32F2F;
+        box-shadow: 0 0 0 1px rgba(211, 47, 47, 0.08) inset;
+      }
+    }
+
+    :deep(.el-select),
+    :deep(.el-date-editor) {
+      flex: 1;
+      min-width: 150px;
+    }
+  }
+}
+
+.content-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 160px;
+}
+
+.content-card {
+  position: relative;
+  
+  .content-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+    
+    .content-time {
+      font-size: 12px;
+      color: #757575;
+    }
+  }
+  
+  border-radius: 16px;
+  border: none;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.05);
+
+  .content-time {
+    color: #9e9e9e;
+    font-size: 12px;
+  }
+
+  .content-text {
+    margin: 12px 0;
+    color: #212121;
+    line-height: 1.8;
+    white-space: pre-wrap;
+    
+    // 高亮关键词样式（橘色）
+    :deep(.highlight-keyword) {
+      background: linear-gradient(135deg, rgba(255, 152, 0, 0.3) 0%, rgba(255, 193, 7, 0.25) 100%);
+      color: #FF6F00;
+      font-weight: 600;
+      padding: 2px 4px;
+      border-radius: 3px;
+      box-shadow: 0 1px 2px rgba(255, 152, 0, 0.2);
+    }
+  }
+
+  .content-footer {
+    display: flex;
+    gap: 24px;
+    color: #9e9e9e;
+
+    .stat-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .like-item {
+      cursor: pointer;
+      transition: all 0.3s ease;
+      user-select: none;
+      color: #757575;
+
+      .el-icon {
+        color: #757575;
+      }
+
+      &:hover {
+        color: #D32F2F;
+        transform: scale(1.1);
+        
+        .el-icon {
+          color: #D32F2F;
+        }
+      }
+
+      &.is-liked {
+        color: #D32F2F;
+        
+        .el-icon {
+          color: #D32F2F;
+        }
+      }
+    }
+
+    .favorite-item {
+      cursor: pointer;
+      transition: all 0.3s ease;
+      user-select: none;
+      color: #757575;
+
+      .el-icon {
+        color: #757575;
+      }
+
+      &:hover {
+        color: #D32F2F;
+        transform: scale(1.1);
+        
+        .el-icon {
+          color: #D32F2F;
+        }
+      }
+
+      &.is-favorited {
+        color: #D32F2F;
+        
+        .el-icon {
+          color: #D32F2F;
+        }
+      }
+    }
+  }
+}
+
+.pagination {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  margin-top: 0;
+  align-self: center;
+  z-index: 60;
+  padding: 10px 22px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow: 
+    0 8px 32px rgba(0, 0, 0, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.15);
+  backdrop-filter: blur(24px) saturate(200%);
+  -webkit-backdrop-filter: blur(24px) saturate(200%);
+  pointer-events: auto;
+  transition: transform 0.3s ease, box-shadow 0.3s ease, background 0.3s ease;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.22);
+    border-color: rgba(255, 255, 255, 0.35);
+  }
+
+  &.pagination-bounce {
+    transform: translate(-50%, -8px);
+    box-shadow: 
+      0 12px 40px rgba(0, 0, 0, 0.12),
+      inset 0 1px 0 rgba(255, 255, 255, 0.7),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.25);
+  }
+
+  /* 每页条数选择器 - 蒙版玻璃样式 */
+  :deep(.el-pagination__sizes) {
+    .el-select {
+      .el-input__wrapper {
+        background: rgba(255, 255, 255, 0.15);
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        border-radius: 8px;
+        box-shadow: 
+          0 4px 16px rgba(0, 0, 0, 0.08),
+          inset 0 1px 0 rgba(255, 255, 255, 0.5),
+          inset 0 -1px 0 rgba(255, 255, 255, 0.1);
+        backdrop-filter: blur(20px) saturate(180%);
+        -webkit-backdrop-filter: blur(20px) saturate(180%);
+        transition: all 0.3s ease;
+
+        &:hover {
+          background: rgba(255, 255, 255, 0.22);
+          border-color: rgba(255, 255, 255, 0.35);
+        }
+
+        &.is-focus {
+          background: rgba(255, 255, 255, 0.25);
+          border-color: rgba(255, 255, 255, 0.4);
+        }
+      }
+
+      .el-input__inner {
+        color: rgba(0, 0, 0, 0.85);
+      }
+    }
+  }
+
+  /* 分页下拉菜单 - 蒙版玻璃样式 */
+  :deep(.el-pagination__sizes .el-select__popper) {
+    background: transparent !important;
+    border: 1px solid rgba(255, 255, 255, 0.25) !important;
+    border-radius: 8px !important;
+    box-shadow: none !important;
+    backdrop-filter: blur(24px) saturate(200%) !important;
+    -webkit-backdrop-filter: blur(24px) saturate(200%) !important;
+    padding: 4px 0 !important;
+
+    .el-select-dropdown__item {
+      background: transparent !important;
+      color: rgba(0, 0, 0, 0.85) !important;
+      transition: all 0.2s ease !important;
+
+      &:hover {
+        background: rgba(255, 255, 255, 0.2) !important;
+        color: rgba(0, 0, 0, 0.95) !important;
+      }
+
+      &.selected {
+        background: rgba(255, 255, 255, 0.25) !important;
+        color: rgba(229, 57, 53, 0.9) !important;
+        font-weight: 500 !important;
+      }
+    }
+  }
+
+  /* 前后翻页按钮 - 蒙版玻璃样式 */
+  :deep(.btn-prev),
+  :deep(.btn-next) {
+    background: rgba(255, 255, 255, 0.15);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 8px;
+    box-shadow: 
+      0 4px 16px rgba(0, 0, 0, 0.08),
+      inset 0 1px 0 rgba(255, 255, 255, 0.5),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    color: rgba(0, 0, 0, 0.85);
+    transition: all 0.3s ease;
+
+    &:hover:not(.disabled) {
+      background: rgba(255, 255, 255, 0.25);
+      border-color: rgba(255, 255, 255, 0.4);
+      color: rgba(0, 0, 0, 0.95);
+      transform: translateY(-1px);
+    }
+
+    &:active:not(.disabled) {
+      transform: translateY(0);
+    }
+
+    &.disabled {
+      background: rgba(255, 255, 255, 0.08) !important;
+      border-color: rgba(255, 255, 255, 0.15) !important;
+      color: rgba(0, 0, 0, 0.25) !important;
+      cursor: not-allowed !important;
+      opacity: 0.5;
+      box-shadow: 
+        0 2px 8px rgba(0, 0, 0, 0.05),
+        inset 0 1px 0 rgba(255, 255, 255, 0.2),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.05) !important;
+      backdrop-filter: blur(10px) saturate(100%) !important;
+      -webkit-backdrop-filter: blur(10px) saturate(100%) !important;
+      pointer-events: none;
+    }
+  }
+
+  /* 页码按钮 - 蒙版玻璃样式 */
+  :deep(.el-pager li) {
+    background: rgba(255, 255, 255, 0.15) !important;
+    border: 1px solid rgba(255, 255, 255, 0.25) !important;
+    border-radius: 8px;
+    box-shadow: 
+      0 4px 16px rgba(0, 0, 0, 0.08),
+      inset 0 1px 0 rgba(255, 255, 255, 0.5),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.1) !important;
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    color: rgba(0, 0, 0, 0.85) !important;
+    transition: all 0.3s ease !important;
+    min-width: 32px;
+    height: 32px;
+    line-height: 32px;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.25) !important;
+      border-color: rgba(255, 255, 255, 0.4) !important;
+      color: rgba(0, 0, 0, 0.95) !important;
+      transform: translateY(-1px);
+    }
+
+    &.active {
+      background: rgba(255, 245, 245, 0.4) !important; /* 不太显眼的淡红色背景 */
+      border-color: rgba(229, 57, 53, 0.3) !important; /* 淡红色边框 */
+      color: #E53935 !important; /* 红色数字 */
+      font-weight: 700 !important;
+      box-shadow: 
+        0 4px 16px rgba(229, 57, 53, 0.15),
+        inset 0 1px 0 rgba(255, 255, 255, 0.6),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.1) !important;
+    }
+  }
+}
+
+@media (max-width: 768px) {
+  .profile-info {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+
+  .info-header {
+    flex-direction: column;
+    align-items: center !important;
+  }
+
+  .follow-btn {
+    width: 100%;
+  }
+}
+</style>
+

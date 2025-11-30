@@ -1,0 +1,124 @@
+package com.justword.content.controller;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.github.pagehelper.PageHelper;
+import com.github.pagehelper.PageInfo;
+import com.justword.common.dto.ContentDTO;
+import com.justword.common.result.Result;
+import com.justword.content.entity.Content;
+//import com.justword.content.service.ContentService;
+//import com.justword.content.service.IContentService;
+import com.justword.content.service.IContentService;
+import com.justword.content.util.EsDBCreateOnConstruction;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.websocket.server.PathParam;
+import lombok.Data;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.BeanUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.stream.Collectors;
+
+/**
+ * 内容控制器
+ */
+@Slf4j
+@Tag(name = "内容管理", description = "文字片段（只言）的 CRUD 接口")
+@RestController
+@RequestMapping("/content")
+//@RequiredArgsConstructor
+public class ContentController {
+
+    //    private final ContentService contentService;
+    @Autowired
+    private IContentService contentServiceImpl;
+
+    @Autowired
+    private EsDBCreateOnConstruction esDBCreateOnConstruction;
+
+    @Operation(summary = "创建内容")
+    @PostMapping("/create")
+    public Result<ContentDTO> createContent(
+            @RequestHeader("X-User-Id") Long userId,
+            @RequestBody @Validated CreateContentRequest request) {
+        return Result.success(contentServiceImpl.createContent(userId, request.getText()));
+    }
+
+    @Operation(summary = "分页查询内容列表")
+    @GetMapping("/list")
+    public Result<IPage<ContentDTO>> getContentList(
+            @RequestParam(name = "page", defaultValue = "1", required = false) int page,
+            @RequestParam(name = "size", defaultValue = "10", required = false) int size,
+            @RequestParam(name = "keyword", required = false) String keyword,
+            @RequestParam(name = "startDate", required = false) String startDate,
+            @RequestParam(name = "endDate", required = false) String endDate,
+            @RequestParam(name = "sortBy", required = false) String sortBy,
+            @RequestParam(name = "sortOrder", required = false) String sortOrder) {
+        // 统一走服务层，服务层中会根据 keyword 选择 ES 或数据库查询
+        IPage<ContentDTO> dtoPage = contentServiceImpl.getContentList(page, size, keyword, startDate, endDate, sortBy, sortOrder);
+        return Result.success(dtoPage);
+    }
+
+    @Operation(summary = "获取内容详情")
+    @GetMapping("/detail/{id}")
+    public Result<ContentDTO> getContentById(@PathVariable Long id) {
+        return Result.success(contentServiceImpl.getContentById(id));
+    }
+
+    @Operation(summary = "更新内容")
+    @PutMapping("/{id}")
+    public Result<ContentDTO> updateContent(
+            @PathVariable Long id,
+            @RequestHeader("X-User-Id") Long userId,
+            @RequestBody @Validated UpdateContentRequest request) {
+        return Result.success(contentServiceImpl.updateContent(id, userId, request.getText()));
+    }
+
+    @Operation(summary = "删除内容")
+    @DeleteMapping("/{id}")
+    public Result<?> deleteContent(
+            @PathVariable Long id,
+            @RequestHeader("X-User-Id") Long userId) {
+        contentServiceImpl.deleteContent(id, userId);
+        return Result.success();
+    }
+
+    @Data
+    static class CreateContentRequest {
+        @NotBlank(message = "内容不能为空")
+        private String text;
+    }
+
+    @Data
+    static class UpdateContentRequest {
+        @NotBlank(message = "内容不能为空")
+        private String text;
+    }
+
+    @Operation(summary = "获取用户内容流")
+    @GetMapping("/contents")
+    public Result<IPage<ContentDTO>> selectByUserId(
+            @RequestHeader(name = "user-id") String id,
+            @RequestParam(required = false, name = "page", defaultValue = "1") Integer page,
+            @RequestParam(required = false, name = "size", defaultValue = "10") Integer size,
+            @RequestParam(required = false, name = "keyword") String keyword) {
+        // 统一走服务层，服务层中会根据 keyword 选择 ES 或数据库查询
+        IPage<ContentDTO> dtoPage = contentServiceImpl.getUserContentList(Long.valueOf(id), page, size, keyword);
+        return Result.success(dtoPage);
+    }
+
+    @GetMapping("init")
+    public void initializeEsDatabase() {
+        esDBCreateOnConstruction.initializeEsDatabase();
+        log.info("initialize es database successfully");
+    }
+}
+
