@@ -44,6 +44,12 @@ public class ContentController {
     @Autowired
     private EsDBCreateOnConstruction esDBCreateOnConstruction;
 
+    @Autowired
+    private com.justword.content.service.IFavoriteService favoriteService;
+
+    @Autowired
+    private com.justword.content.service.ILikeService likeService;
+
     @Operation(summary = "创建内容")
     @PostMapping("/create")
     public Result<ContentDTO> createContent(
@@ -120,35 +126,47 @@ public class ContentController {
         esDBCreateOnConstruction.initializeEsDatabase();
         log.info("initialize es database successfully");
     }
-    
+
     @Operation(summary = "统计用户发布的内容数量")
     @GetMapping("/statistics/count/{userId}")
     public Result<Long> countByUserId(@PathVariable Long userId) {
         return Result.success(contentServiceImpl.countByUserId(userId));
     }
-    
+
     @Operation(summary = "统计用户获得的总点赞数")
     @GetMapping("/statistics/like-sum/{userId}")
     public Result<Long> sumLikeCountByUserId(@PathVariable Long userId) {
         return Result.success(contentServiceImpl.sumLikeCountByUserId(userId));
     }
-    
+
     @Operation(summary = "统计用户获得的总浏览量")
     @GetMapping("/statistics/view-sum/{userId}")
     public Result<Long> sumViewCountByUserId(@PathVariable Long userId) {
         return Result.success(contentServiceImpl.sumViewCountByUserId(userId));
     }
-    
+
     @Operation(summary = "统计用户内容被收藏的总数")
     @GetMapping("/statistics/favorite-sum/{userId}")
     public Result<Long> sumFavoriteCountByUserId(@PathVariable Long userId) {
         return Result.success(contentServiceImpl.sumFavoriteCountByUserId(userId));
     }
-    
+
     @Operation(summary = "统计用户内容收到的评论总数")
     @GetMapping("/statistics/comment-sum/{userId}")
     public Result<Long> sumCommentCountByUserId(@PathVariable Long userId) {
         return Result.success(contentServiceImpl.sumCommentCountByUserId(userId));
+    }
+
+    @Operation(summary = "统计用户收藏的内容数量")
+    @GetMapping("/statistics/my-favorite-count/{userId}")
+    public Result<Long> countUserFavorites(@PathVariable Long userId) {
+        return Result.success(favoriteService.countUserFavorites(userId));
+    }
+
+    @Operation(summary = "统计用户点赞的内容数量")
+    @GetMapping("/statistics/my-like-count/{userId}")
+    public Result<Long> countUserLikes(@PathVariable Long userId) {
+        return Result.success(likeService.countUserLikes(userId));
     }
 }
 

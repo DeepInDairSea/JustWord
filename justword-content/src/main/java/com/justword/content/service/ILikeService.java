@@ -18,5 +18,6 @@ public interface ILikeService extends IService<UserLike> {
     IPage<Content> getLikeContents(Long userId, int page, int size, String keyword);
     Map<Long, Boolean> batchCheckLiked(Long userId, List<Long> contentIds);
     Map<Long, Long> batchGetLikeCounts(List<Long> contentIds);
+    Long countUserLikes(Long userId);
 }
 

@@ -17,3 +17,5 @@ public interface UserFeign {
     Result<?> refreshUserStatistics(@PathVariable("userId") Long userId);
 }
 
+
+

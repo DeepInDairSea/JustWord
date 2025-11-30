@@ -78,8 +78,10 @@ public class LikeServiceImpl extends ServiceImpl<UserLikeMapper, UserLike> imple
                 contentId
         );
         
-        // 异步更新内容作者的统计数据
-        updateAuthorStatisticsAsync(content.getUserId());
+        // 通过 RabbitMQ 异步更新内容作者的统计数据（增量更新）
+        sendStatisticsIncrementMessage(content.getUserId(), "LIKE_COUNT", 1);
+        // 更新用户的"我的喜欢"统计（增量更新）
+        sendStatisticsIncrementMessage(userId, "MY_LIKE_COUNT", 1);
     }
     
     @Override
@@ -106,25 +108,39 @@ public class LikeServiceImpl extends ServiceImpl<UserLikeMapper, UserLike> imple
                     contentId
             );
             
-            // 异步更新内容作者的统计数据
-            updateAuthorStatisticsAsync(content.getUserId());
+            // 通过 RabbitMQ 异步更新内容作者的统计数据（增量更新）
+            sendStatisticsIncrementMessage(content.getUserId(), "LIKE_COUNT", -1);
+            // 更新用户的"我的喜欢"统计（增量更新）
+            sendStatisticsIncrementMessage(userId, "MY_LIKE_COUNT", -1);
         }
     }
     
     /**
-     * 异步更新内容作者的统计数据
+     * 发送统计增量更新消息到 RabbitMQ
      */
-    @Async
-    private void updateAuthorStatisticsAsync(Long authorUserId) {
-        if (authorUserId == null || userFeign == null) {
+    private void sendStatisticsIncrementMessage(Long userId, String updateType, Integer increment) {
+        if (userId == null) {
             return;
         }
         
         try {
-            userFeign.refreshUserStatistics(authorUserId);
-            log.debug("已异步更新用户统计数据，userId={}", authorUserId);
+            // 构造消息
+            java.util.Map<String, Object> message = new java.util.HashMap<>();
+            message.put("userId", userId);
+            message.put("updateType", updateType);
+            message.put("increment", increment);
+            
+            // 发送到 RabbitMQ
+            rabbitTemplate.convertAndSend(
+                "statistics_increment_exchange",
+                "statistics_increment_routing_key",
+                message
+            );
+            
+            log.debug("发送统计增量更新消息，userId={}, type={}, increment={}", userId, updateType, increment);
         } catch (Exception e) {
-            log.warn("异步更新用户统计数据失败，userId={}, error={}", authorUserId, e.getMessage());
+            log.warn("发送统计增量更新消息失败，userId={}, type={}, increment={}, error={}", 
+                userId, updateType, increment, e.getMessage());
         }
     }
     
@@ -265,6 +281,13 @@ public class LikeServiceImpl extends ServiceImpl<UserLikeMapper, UserLike> imple
             result.put(contentId, result.getOrDefault(contentId, 0L) + 1);
         }
         return result;
+    }
+    
+    @Override
+    public Long countUserLikes(Long userId) {
+        LambdaQueryWrapper<UserLike> queryWrapper = new LambdaQueryWrapper<>();
+        queryWrapper.eq(UserLike::getUserId, userId);
+        return userLikeMapper.selectCount(queryWrapper).longValue();
     }
 }
 

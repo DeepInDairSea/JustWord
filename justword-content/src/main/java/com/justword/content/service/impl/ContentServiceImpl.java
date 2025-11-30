@@ -67,10 +67,42 @@ public class ContentServiceImpl extends ServiceImpl<ContentMapper,Content> imple
         
         // 异步同步到 ES
         syncSearchIndex(content);
+        
+        // 通过 RabbitMQ 异步更新用户的发布内容统计（增量更新）
+        sendStatisticsIncrementMessage(userId, "CONTENT_COUNT", 1);
 
         ContentDTO contentDTO = new ContentDTO();
         BeanUtils.copyProperties(content, contentDTO);
         return contentDTO;
+    }
+    
+    /**
+     * 发送统计增量更新消息到 RabbitMQ
+     */
+    private void sendStatisticsIncrementMessage(Long userId, String updateType, Integer increment) {
+        if (userId == null) {
+            return;
+        }
+        
+        try {
+            // 构造消息
+            java.util.Map<String, Object> message = new java.util.HashMap<>();
+            message.put("userId", userId);
+            message.put("updateType", updateType);
+            message.put("increment", increment);
+            
+            // 发送到 RabbitMQ
+            rabbitTemplate.convertAndSend(
+                "statistics_increment_exchange",
+                "statistics_increment_routing_key",
+                message
+            );
+            
+            log.debug("发送统计增量更新消息，userId={}, type={}, increment={}", userId, updateType, increment);
+        } catch (Exception e) {
+            log.warn("发送统计增量更新消息失败，userId={}, type={}, increment={}, error={}", 
+                userId, updateType, increment, e.getMessage());
+        }
     }
 
     /**

@@ -33,6 +33,10 @@ public class UserStatistics {
     
     private Integer commentCount;
     
+    private Integer myFavoriteCount;
+    
+    private Integer myLikeCount;
+    
     private LocalDateTime lastUpdated;
 }
 

@@ -16,7 +16,6 @@ import com.justword.content.entity.constants.RabbitMqConstantsInterface;
 import lombok.RequiredArgsConstructor;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -71,8 +70,10 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteMapper, UserContent
         userContent.setCreateTime(LocalDateTime.now());
         favoriteMapper.insert(userContent);
         
-        // 异步更新内容作者的统计数据
-        updateAuthorStatisticsAsync(content.getUserId());
+        // 通过 RabbitMQ 异步更新内容作者的统计数据（增量更新）
+        sendStatisticsIncrementMessage(content.getUserId(), "FAVORITE_COUNT", 1);
+        // 更新用户的"我的收藏"统计（增量更新）
+        sendStatisticsIncrementMessage(userId, "MY_FAVORITE_COUNT", 1);
     }
     
     @Override
@@ -91,26 +92,40 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteMapper, UserContent
         
         favoriteMapper.deleteById(userContent.getId());
         
-        // 异步更新内容作者的统计数据
+        // 通过 RabbitMQ 异步更新内容作者的统计数据（增量更新）
         if (content != null) {
-            updateAuthorStatisticsAsync(content.getUserId());
+            sendStatisticsIncrementMessage(content.getUserId(), "FAVORITE_COUNT", -1);
+            // 更新用户的"我的收藏"统计（增量更新）
+            sendStatisticsIncrementMessage(userId, "MY_FAVORITE_COUNT", -1);
         }
     }
     
     /**
-     * 异步更新内容作者的统计数据
+     * 发送统计增量更新消息到 RabbitMQ
      */
-    @Async
-    private void updateAuthorStatisticsAsync(Long authorUserId) {
-        if (authorUserId == null || userFeign == null) {
+    private void sendStatisticsIncrementMessage(Long userId, String updateType, Integer increment) {
+        if (userId == null) {
             return;
         }
         
         try {
-            userFeign.refreshUserStatistics(authorUserId);
-            log.debug("已异步更新用户统计数据，userId={}", authorUserId);
+            // 构造消息
+            java.util.Map<String, Object> message = new java.util.HashMap<>();
+            message.put("userId", userId);
+            message.put("updateType", updateType);
+            message.put("increment", increment);
+            
+            // 发送到 RabbitMQ
+            rabbitTemplate.convertAndSend(
+                "statistics_increment_exchange",
+                "statistics_increment_routing_key",
+                message
+            );
+            
+            log.debug("发送统计增量更新消息，userId={}, type={}, increment={}", userId, updateType, increment);
         } catch (Exception e) {
-            log.warn("异步更新用户统计数据失败，userId={}, error={}", authorUserId, e.getMessage());
+            log.warn("发送统计增量更新消息失败，userId={}, type={}, increment={}, error={}", 
+                userId, updateType, increment, e.getMessage());
         }
     }
     
@@ -261,6 +276,13 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteMapper, UserContent
             result.put(contentId, result.getOrDefault(contentId, 0L) + 1);
         }
         return result;
+    }
+    
+    @Override
+    public Long countUserFavorites(Long userId) {
+        LambdaQueryWrapper<UserContent> queryWrapper = new LambdaQueryWrapper<>();
+        queryWrapper.eq(UserContent::getUserId, userId);
+        return favoriteMapper.selectCount(queryWrapper).longValue();
     }
 }
 

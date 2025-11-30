@@ -154,6 +154,26 @@
                   <div class="stat-label">收到评论</div>
                 </div>
               </div>
+              
+              <div class="stat-card">
+                <div class="stat-icon" style="background: linear-gradient(135deg, #ffecd2 0%, #fcb69f 100%);">
+                  <el-icon><Star /></el-icon>
+                </div>
+                <div class="stat-content">
+                  <div class="stat-value">{{ statistics?.myFavoriteCount || 0 }}</div>
+                  <div class="stat-label">我的收藏</div>
+                </div>
+              </div>
+              
+              <div class="stat-card">
+                <div class="stat-icon" style="background: linear-gradient(135deg, #ff9a9e 0%, #fecfef 100%);">
+                  <el-icon><StarFilled /></el-icon>
+                </div>
+                <div class="stat-content">
+                  <div class="stat-value">{{ statistics?.myLikeCount || 0 }}</div>
+                  <div class="stat-label">我的喜欢</div>
+                </div>
+              </div>
             </div>
           </div>
           

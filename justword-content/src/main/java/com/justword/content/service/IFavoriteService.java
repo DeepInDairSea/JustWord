@@ -19,5 +19,6 @@ public interface IFavoriteService extends IService<UserContent> {
     IPage<Content> getFavoriteContents(Long userId, int page, int size, String keyword);
     Map<Long, Boolean> batchCheckFavorited(Long userId, List<Long> contentIds);
     Map<Long, Long> batchGetFavoriteCounts(List<Long> contentIds);
+    Long countUserFavorites(Long userId);
 }
 

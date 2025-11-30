@@ -29,5 +29,9 @@ public class UserStatisticsVO {
     private Integer followingCount;
     
     private Integer commentCount;
+    
+    private Integer myFavoriteCount;
+    
+    private Integer myLikeCount;
 }
 

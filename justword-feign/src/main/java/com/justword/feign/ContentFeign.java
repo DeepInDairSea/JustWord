@@ -37,4 +37,12 @@ public interface ContentFeign {
     @Operation(summary = "统计用户内容收到的评论总数")
     @GetMapping("/content/statistics/comment-sum/{userId}")
     Result<Long> sumCommentCountByUserId(@PathVariable("userId") Long userId);
+    
+    @Operation(summary = "统计用户收藏的内容数量")
+    @GetMapping("/content/statistics/my-favorite-count/{userId}")
+    Result<Long> countUserFavorites(@PathVariable("userId") Long userId);
+    
+    @Operation(summary = "统计用户点赞的内容数量")
+    @GetMapping("/content/statistics/my-like-count/{userId}")
+    Result<Long> countUserLikes(@PathVariable("userId") Long userId);
 }

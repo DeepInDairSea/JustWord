@@ -30,6 +30,8 @@ export interface UserStatistics {
   followerCount: number
   followingCount: number
   commentCount: number
+  myFavoriteCount: number
+  myLikeCount: number
 }
 
 export function getUserStatistics(userId: number) {

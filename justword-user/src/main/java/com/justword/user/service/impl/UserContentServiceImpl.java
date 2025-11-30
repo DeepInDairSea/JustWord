@@ -1,12 +1,10 @@
 package com.justword.user.service.impl;
 
-import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.github.pagehelper.PageInfo;
 import com.justword.common.dto.ContentDTO;
 import com.justword.common.result.Result;
 import com.justword.feign.ContentFeign;
-import com.justword.feign.entity.Content;
 import com.justword.user.entity.vo.ContentVO;
 import com.justword.user.service.IUserContentService;
 import org.springframework.beans.BeanUtils;
