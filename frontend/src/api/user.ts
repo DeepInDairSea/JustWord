@@ -21,3 +21,22 @@ export function unfollowUser(userId: number) {
   return request.delete(`/user/${userId}/follow`)
 }
 
+export interface UserStatistics {
+  userId: number
+  contentCount: number
+  likeCount: number
+  favoriteCount: number
+  viewCount: number
+  followerCount: number
+  followingCount: number
+  commentCount: number
+}
+
+export function getUserStatistics(userId: number) {
+  return request.get<UserStatistics>(`/user/${userId}/statistics`)
+}
+
+export function refreshUserStatistics(userId: number) {
+  return request.post<UserStatistics>(`/user/${userId}/statistics/refresh`)
+}
+

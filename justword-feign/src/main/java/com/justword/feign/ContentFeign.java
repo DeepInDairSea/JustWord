@@ -7,6 +7,7 @@ import com.justword.common.result.Result;
 import io.swagger.v3.oas.annotations.Operation;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 
 //TODO fallback
@@ -28,4 +29,12 @@ public interface ContentFeign {
     @Operation(summary = "统计用户获得的总浏览量")
     @GetMapping("/content/statistics/view-sum/{userId}")
     Result<Long> sumViewCountByUserId(@PathVariable("userId") Long userId);
+    
+    @Operation(summary = "统计用户内容被收藏的总数")
+    @GetMapping("/content/statistics/favorite-sum/{userId}")
+    Result<Long> sumFavoriteCountByUserId(@PathVariable("userId") Long userId);
+    
+    @Operation(summary = "统计用户内容收到的评论总数")
+    @GetMapping("/content/statistics/comment-sum/{userId}")
+    Result<Long> sumCommentCountByUserId(@PathVariable("userId") Long userId);
 }

@@ -24,4 +24,6 @@ public interface IContentService extends IService<Content> {
     Long countByUserId(Long userId);
     Long sumLikeCountByUserId(Long userId);
     Long sumViewCountByUserId(Long userId);
+    Long sumFavoriteCountByUserId(Long userId);
+    Long sumCommentCountByUserId(Long userId);
 }

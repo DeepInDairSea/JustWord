@@ -22,31 +22,31 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/user")
 @RequiredArgsConstructor
 public class UserController {
-    
+
     private final IUserService userService;
 
     private final IUserContentService userContentService;
-    
+
     private final IUserStatisticsService userStatisticsService;
-    
+
     @Operation(summary = "获取当前用户信息")
     @GetMapping("/me")
     public Result<UserDTO> getCurrentUser(@RequestHeader("X-User-Id") Long userId) {
         return Result.success(userService.getUserById(userId));
     }
-    
+
     @Operation(summary = "根据ID获取用户信息")
     @GetMapping("/{id}")
     public Result<UserDTO> getUserById(@PathVariable(name = "id") Long id) {
         return Result.success(userService.getUserById(id));
     }
-    
+
     @Operation(summary = "根据用户名获取用户信息")
     @GetMapping("/username/{username}")
     public Result<UserDTO> getUserByUsername(@PathVariable String username) {
         return Result.success(userService.getUserByUsername(username));
     }
-    
+
     @Operation(summary = "更新用户信息")
     @PutMapping("/me")
     public Result<UserDTO> updateUser(
@@ -72,7 +72,7 @@ public class UserController {
         return Result.success();
     }
 
-//    @GetMapping("/contents/{id}/")
+    //    @GetMapping("/contents/{id}/")
     @GetMapping("/contents")
     public Result<PageInfo<ContentVO>> listUserContents(
             @RequestParam(name = "id") Long id,
@@ -80,16 +80,18 @@ public class UserController {
             @RequestParam(name = "size", defaultValue = "10") Integer size) {
         return userContentService.listUserContents(id, page, size);
     }
-    
+
     @Operation(summary = "获取用户统计数据")
     @GetMapping("/{id}/statistics")
     public Result<UserStatisticsVO> getUserStatistics(@PathVariable(name = "id") Long id) {
         return Result.success(userStatisticsService.getUserStatistics(id));
     }
-    
+
     @Operation(summary = "刷新用户统计数据")
     @PostMapping("/{id}/statistics/refresh")
     public Result<UserStatisticsVO> refreshUserStatistics(@PathVariable(name = "id") Long id) {
         return Result.success(userStatisticsService.refreshUserStatistics(id));
     }
+
+}
 

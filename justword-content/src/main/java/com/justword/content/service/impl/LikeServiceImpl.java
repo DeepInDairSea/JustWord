@@ -18,13 +18,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import com.justword.feign.UserFeign;
+import lombok.extern.slf4j.Slf4j;
 
 import java.time.LocalDateTime;
 
+@Slf4j
 @Service
 public class LikeServiceImpl extends ServiceImpl<UserLikeMapper, UserLike> implements ILikeService {
     
@@ -39,6 +43,9 @@ public class LikeServiceImpl extends ServiceImpl<UserLikeMapper, UserLike> imple
     
     @Autowired(required = false)
     private ContentSearchService contentSearchService;
+    
+    @Autowired(required = false)
+    private UserFeign userFeign;
     
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -70,6 +77,9 @@ public class LikeServiceImpl extends ServiceImpl<UserLikeMapper, UserLike> imple
                 RabbitMqConstantsInterface.ES_SYNC_ROUTING_KEY,
                 contentId
         );
+        
+        // 异步更新内容作者的统计数据
+        updateAuthorStatisticsAsync(content.getUserId());
     }
     
     @Override
@@ -95,6 +105,26 @@ public class LikeServiceImpl extends ServiceImpl<UserLikeMapper, UserLike> imple
                     RabbitMqConstantsInterface.ES_SYNC_ROUTING_KEY,
                     contentId
             );
+            
+            // 异步更新内容作者的统计数据
+            updateAuthorStatisticsAsync(content.getUserId());
+        }
+    }
+    
+    /**
+     * 异步更新内容作者的统计数据
+     */
+    @Async
+    private void updateAuthorStatisticsAsync(Long authorUserId) {
+        if (authorUserId == null || userFeign == null) {
+            return;
+        }
+        
+        try {
+            userFeign.refreshUserStatistics(authorUserId);
+            log.debug("已异步更新用户统计数据，userId={}", authorUserId);
+        } catch (Exception e) {
+            log.warn("异步更新用户统计数据失败，userId={}, error={}", authorUserId, e.getMessage());
         }
     }
     

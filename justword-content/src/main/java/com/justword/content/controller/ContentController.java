@@ -138,5 +138,17 @@ public class ContentController {
     public Result<Long> sumViewCountByUserId(@PathVariable Long userId) {
         return Result.success(contentServiceImpl.sumViewCountByUserId(userId));
     }
+    
+    @Operation(summary = "统计用户内容被收藏的总数")
+    @GetMapping("/statistics/favorite-sum/{userId}")
+    public Result<Long> sumFavoriteCountByUserId(@PathVariable Long userId) {
+        return Result.success(contentServiceImpl.sumFavoriteCountByUserId(userId));
+    }
+    
+    @Operation(summary = "统计用户内容收到的评论总数")
+    @GetMapping("/statistics/comment-sum/{userId}")
+    public Result<Long> sumCommentCountByUserId(@PathVariable Long userId) {
+        return Result.success(contentServiceImpl.sumCommentCountByUserId(userId));
+    }
 }
 

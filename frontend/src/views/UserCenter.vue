@@ -7,7 +7,7 @@
             <el-button class="back-btn" @click="$router.back()" :icon="ArrowLeft">
               返回
             </el-button>
-            <h2>{{ isLikeMode ? '我的点赞' : isFavoriteMode ? '我的收藏' : '个人主页' }}</h2>
+            <h2>{{ isStatisticsMode ? '数据统计' : isLikeMode ? '我的点赞' : isFavoriteMode ? '我的收藏' : '个人主页' }}</h2>
           </div>
         </div>
       </el-header>
@@ -70,8 +70,95 @@
         </div>
 
         <div class="content-wrapper">
+          <!-- 数据统计展示 -->
+          <div v-if="isStatisticsMode" class="statistics-section" v-loading="loadingStatistics">
+            <div class="statistics-header">
+              <h3>数据概览</h3>
+              <el-button 
+                type="primary" 
+                :icon="Refresh" 
+                @click="refreshStatistics"
+                :loading="refreshingStatistics"
+              >
+                刷新数据
+              </el-button>
+            </div>
+            
+            <div class="statistics-grid">
+              <div class="stat-card">
+                <div class="stat-icon" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">
+                  <el-icon><Document /></el-icon>
+                </div>
+                <div class="stat-content">
+                  <div class="stat-value">{{ statistics?.contentCount || 0 }}</div>
+                  <div class="stat-label">发布内容</div>
+                </div>
+              </div>
+              
+              <div class="stat-card">
+                <div class="stat-icon" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);">
+                  <el-icon><StarFilled /></el-icon>
+                </div>
+                <div class="stat-content">
+                  <div class="stat-value">{{ statistics?.likeCount || 0 }}</div>
+                  <div class="stat-label">获得点赞</div>
+                </div>
+              </div>
+              
+              <div class="stat-card">
+                <div class="stat-icon" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%);">
+                  <el-icon><Star /></el-icon>
+                </div>
+                <div class="stat-content">
+                  <div class="stat-value">{{ statistics?.favoriteCount || 0 }}</div>
+                  <div class="stat-label">获得收藏</div>
+                </div>
+              </div>
+              
+              <div class="stat-card">
+                <div class="stat-icon" style="background: linear-gradient(135deg, #43e97b 0%, #38f9d7 100%);">
+                  <el-icon><View /></el-icon>
+                </div>
+                <div class="stat-content">
+                  <div class="stat-value">{{ formatNumber(statistics?.viewCount || 0) }}</div>
+                  <div class="stat-label">总浏览量</div>
+                </div>
+              </div>
+              
+              <div class="stat-card">
+                <div class="stat-icon" style="background: linear-gradient(135deg, #fa709a 0%, #fee140 100%);">
+                  <el-icon><UserFilled /></el-icon>
+                </div>
+                <div class="stat-content">
+                  <div class="stat-value">{{ statistics?.followerCount || 0 }}</div>
+                  <div class="stat-label">粉丝数</div>
+                </div>
+              </div>
+              
+              <div class="stat-card">
+                <div class="stat-icon" style="background: linear-gradient(135deg, #30cfd0 0%, #330867 100%);">
+                  <el-icon><UserIcon /></el-icon>
+                </div>
+                <div class="stat-content">
+                  <div class="stat-value">{{ statistics?.followingCount || 0 }}</div>
+                  <div class="stat-label">关注数</div>
+                </div>
+              </div>
+              
+              <div class="stat-card">
+                <div class="stat-icon" style="background: linear-gradient(135deg, #a8edea 0%, #fed6e3 100%);">
+                  <el-icon><ChatLineRound /></el-icon>
+                </div>
+                <div class="stat-content">
+                  <div class="stat-value">{{ statistics?.commentCount || 0 }}</div>
+                  <div class="stat-label">收到评论</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          
           <!-- 搜索和筛选区域 -->
-          <div class="search-filter-section">
+          <div v-if="!isStatisticsMode" class="search-filter-section">
             <!-- 搜索框 -->
             <div class="search-box">
               <el-input
@@ -238,7 +325,7 @@
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { ArrowLeft, View, Star, StarFilled, Search } from '@element-plus/icons-vue'
+import { ArrowLeft, View, Star, StarFilled, Search, Refresh, Document, UserFilled, User as UserIcon, ChatLineRound } from '@element-plus/icons-vue'
 
 // 随机背景图片
 const backgroundImages = [
@@ -247,7 +334,7 @@ const backgroundImages = [
 ]
 const selectedBackground = ref(backgroundImages[Math.floor(Math.random() * backgroundImages.length)])
 import { useUserStore } from '@/stores/user'
-import { getUserById, followUser, unfollowUser } from '@/api/user'
+import { getUserById, followUser, unfollowUser, getUserStatistics, refreshUserStatistics, type UserStatistics } from '@/api/user'
 import { getUserContentList } from '@/api/content'
 import { getFavoriteContents, removeFavorite, addFavorite } from '@/api/favorite'
 import { getLikeContents, removeLike, addLike } from '@/api/like'
@@ -272,6 +359,11 @@ const paginationBounce = ref(false)
 const paginationPanelBounceTimer = ref<number | undefined>(undefined)
 const unfavoriteLoading = ref<Record<number, boolean>>({})
 const unlikeLoading = ref<Record<number, boolean>>({})
+
+// 统计数据相关
+const statistics = ref<UserStatistics | null>(null)
+const loadingStatistics = ref(false)
+const refreshingStatistics = ref(false)
 
 // 收藏和点赞状态
 const favoriteStatus = ref<Record<number, boolean>>({})
@@ -300,6 +392,7 @@ const viewedUserId = computed(() => {
 const isSelf = computed(() => viewedUserId.value === userStore.user?.id)
 const isFavoriteMode = computed(() => route.query.mode === 'favorites' || route.path.includes('/favorites'))
 const isLikeMode = computed(() => route.query.mode === 'likes' || route.path.includes('/likes'))
+const isStatisticsMode = computed(() => route.query.mode === 'statistics' || route.path.includes('/statistics'))
 
 const loadUser = async () => {
   // 收藏模式或点赞模式下，使用当前登录用户的信息
@@ -738,14 +831,70 @@ const getWordAge = (time?: string) => {
   return parts.join('')
 }
 
+// 加载统计数据
+const loadStatistics = async () => {
+  if (!viewedUserId.value) return
+  
+  loadingStatistics.value = true
+  try {
+    const response = await getUserStatistics(viewedUserId.value)
+    const payload = (response.data as any)?.data ?? response.data
+    statistics.value = payload
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.message || '加载统计数据失败')
+  } finally {
+    loadingStatistics.value = false
+  }
+}
+
+// 刷新统计数据
+const refreshStatistics = async () => {
+  if (!viewedUserId.value) return
+  
+  refreshingStatistics.value = true
+  try {
+    const response = await refreshUserStatistics(viewedUserId.value)
+    const payload = (response.data as any)?.data ?? response.data
+    statistics.value = payload
+    ElMessage.success('统计数据已刷新')
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.message || '刷新统计数据失败')
+  } finally {
+    refreshingStatistics.value = false
+  }
+}
+
+// 格式化数字（大于1000显示K）
+const formatNumber = (num: number): string => {
+  if (num >= 1000000) {
+    return (num / 1000000).toFixed(1) + 'M'
+  } else if (num >= 1000) {
+    return (num / 1000).toFixed(1) + 'K'
+  }
+  return num.toString()
+}
+
 watch(
   () => viewedUserId.value,
   () => {
     currentPage.value = 1
     loadUser()
-    loadContents()
+    if (isStatisticsMode.value) {
+      loadStatistics()
+    } else {
+      loadContents()
+    }
   },
   { immediate: true }
+)
+
+watch(
+  () => isStatisticsMode.value,
+  (newVal) => {
+    if (newVal && viewedUserId.value) {
+      loadStatistics()
+    }
+  }
 )
 
 // 监听内容列表变化，加载状态
@@ -767,6 +916,11 @@ onMounted(async () => {
     await userStore.fetchUserInfo().catch(() => null)
   }
   window.addEventListener('wheel', handleGlobalWheel, { passive: true })
+  
+  // 如果是统计模式，加载统计数据
+  if (isStatisticsMode.value && viewedUserId.value) {
+    loadStatistics()
+  }
 })
 
 onBeforeUnmount(() => {
@@ -1002,6 +1156,83 @@ onBeforeUnmount(() => {
 
 .content-wrapper {
   width: min(1080px, 100%);
+}
+
+.statistics-section {
+  background: #fff;
+  border-radius: 20px;
+  padding: 32px;
+  margin-bottom: 24px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.08);
+  border: 1px solid rgba(224, 224, 224, 0.3);
+  
+  .statistics-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 32px;
+    
+    h3 {
+      margin: 0;
+      font-size: 24px;
+      font-weight: 600;
+      color: #212121;
+    }
+  }
+  
+  .statistics-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 24px;
+    
+    .stat-card {
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.9) 0%, rgba(255, 245, 245, 0.9) 100%);
+      border-radius: 16px;
+      padding: 24px;
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.5);
+      transition: all 0.3s ease;
+      
+      &:hover {
+        transform: translateY(-4px);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.1);
+      }
+      
+      .stat-icon {
+        width: 64px;
+        height: 64px;
+        border-radius: 16px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #fff;
+        font-size: 28px;
+        flex-shrink: 0;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+      }
+      
+      .stat-content {
+        flex: 1;
+        
+        .stat-value {
+          font-size: 32px;
+          font-weight: 700;
+          color: #212121;
+          line-height: 1.2;
+          margin-bottom: 8px;
+        }
+        
+        .stat-label {
+          font-size: 14px;
+          color: #757575;
+          font-weight: 500;
+        }
+      }
+    }
+  }
 }
 
 .search-filter-section {

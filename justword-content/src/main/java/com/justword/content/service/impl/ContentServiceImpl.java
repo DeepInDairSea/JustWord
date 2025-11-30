@@ -8,7 +8,11 @@ import com.justword.common.dto.ContentDTO;
 import com.justword.common.exception.BusinessException;
 import com.justword.common.result.ResultCode;
 import com.justword.content.entity.Content;
+import com.justword.content.entity.UserContent;
+import com.justword.content.entity.Comment;
 import com.justword.content.mapper.ContentMapper;
+import com.justword.content.mapper.FavoriteMapper;
+import com.justword.content.mapper.CommentMapper;
 import com.justword.content.service.ContentSearchService;
 import com.justword.content.service.IContentService;
 import com.justword.content.service.ILikeService;
@@ -39,6 +43,12 @@ public class ContentServiceImpl extends ServiceImpl<ContentMapper,Content> imple
     private ILikeService likeService;
     @Autowired(required = false)
     private IFavoriteService favoriteService;
+    
+    @Autowired(required = false)
+    private FavoriteMapper favoriteMapper;
+    
+    @Autowired(required = false)
+    private CommentMapper commentMapper;
 
     /**
      * 创建内容
@@ -465,5 +475,67 @@ public class ContentServiceImpl extends ServiceImpl<ContentMapper,Content> imple
         return contents.stream()
                 .mapToLong(content -> content.getViewCount() != null ? content.getViewCount().longValue() : 0L)
                 .sum();
+    }
+    
+    /**
+     * 统计用户内容被收藏的总数
+     * 查询该用户发布的所有内容，统计这些内容被收藏的总次数
+     */
+    @Override
+    public Long sumFavoriteCountByUserId(Long userId) {
+        // 1. 先查询该用户发布的所有内容ID
+        LambdaQueryWrapper<Content> contentWrapper = new LambdaQueryWrapper<>();
+        contentWrapper.eq(Content::getUserId, userId);
+        contentWrapper.select(Content::getId);
+        List<Content> userContents = contentMapper.selectList(contentWrapper);
+        
+        if (userContents == null || userContents.isEmpty()) {
+            return 0L;
+        }
+        
+        List<Long> contentIds = userContents.stream()
+                .map(Content::getId)
+                .collect(java.util.stream.Collectors.toList());
+        
+        // 2. 统计这些内容被收藏的总次数
+        if (favoriteMapper == null) {
+            log.warn("FavoriteMapper 未注入，无法统计收藏数");
+            return 0L;
+        }
+        
+        LambdaQueryWrapper<UserContent> favoriteWrapper = new LambdaQueryWrapper<>();
+        favoriteWrapper.in(UserContent::getContentId, contentIds);
+        return favoriteMapper.selectCount(favoriteWrapper).longValue();
+    }
+    
+    /**
+     * 统计用户内容收到的评论总数
+     * 查询该用户发布的所有内容，统计这些内容收到的评论总数
+     */
+    @Override
+    public Long sumCommentCountByUserId(Long userId) {
+        // 1. 先查询该用户发布的所有内容ID
+        LambdaQueryWrapper<Content> contentWrapper = new LambdaQueryWrapper<>();
+        contentWrapper.eq(Content::getUserId, userId);
+        contentWrapper.select(Content::getId);
+        List<Content> userContents = contentMapper.selectList(contentWrapper);
+        
+        if (userContents == null || userContents.isEmpty()) {
+            return 0L;
+        }
+        
+        List<Long> contentIds = userContents.stream()
+                .map(Content::getId)
+                .collect(java.util.stream.Collectors.toList());
+        
+        // 2. 统计这些内容收到的评论总数
+        if (commentMapper == null) {
+            log.warn("CommentMapper 未注入，无法统计评论数");
+            return 0L;
+        }
+        
+        LambdaQueryWrapper<Comment> commentWrapper = new LambdaQueryWrapper<>();
+        commentWrapper.in(Comment::getContentId, contentIds);
+        return commentMapper.selectCount(commentWrapper).longValue();
     }
 }

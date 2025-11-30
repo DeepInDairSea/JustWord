@@ -16,9 +16,12 @@ import com.justword.content.entity.constants.RabbitMqConstantsInterface;
 import lombok.RequiredArgsConstructor;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import com.justword.feign.UserFeign;
+import lombok.extern.slf4j.Slf4j;
 
 import java.time.LocalDateTime;
 import java.util.HashMap;
@@ -26,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class FavoriteServiceImpl extends ServiceImpl<FavoriteMapper, UserContent> implements IFavoriteService {
@@ -41,6 +45,9 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteMapper, UserContent
     
     @Autowired(required = false)
     private ContentSearchService contentSearchService;
+    
+    @Autowired(required = false)
+    private UserFeign userFeign;
     
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -63,6 +70,9 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteMapper, UserContent
         userContent.setContentId(contentId);
         userContent.setCreateTime(LocalDateTime.now());
         favoriteMapper.insert(userContent);
+        
+        // 异步更新内容作者的统计数据
+        updateAuthorStatisticsAsync(content.getUserId());
     }
     
     @Override
@@ -75,7 +85,33 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteMapper, UserContent
         if (userContent == null) {
             throw new BusinessException(ResultCode.FAIL, "未收藏该内容");
         }
+        
+        // 获取内容信息，用于更新作者统计数据
+        Content content = contentMapper.selectById(contentId);
+        
         favoriteMapper.deleteById(userContent.getId());
+        
+        // 异步更新内容作者的统计数据
+        if (content != null) {
+            updateAuthorStatisticsAsync(content.getUserId());
+        }
+    }
+    
+    /**
+     * 异步更新内容作者的统计数据
+     */
+    @Async
+    private void updateAuthorStatisticsAsync(Long authorUserId) {
+        if (authorUserId == null || userFeign == null) {
+            return;
+        }
+        
+        try {
+            userFeign.refreshUserStatistics(authorUserId);
+            log.debug("已异步更新用户统计数据，userId={}", authorUserId);
+        } catch (Exception e) {
+            log.warn("异步更新用户统计数据失败，userId={}, error={}", authorUserId, e.getMessage());
+        }
     }
     
     @Override
