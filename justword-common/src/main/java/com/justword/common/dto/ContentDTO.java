@@ -23,5 +23,7 @@ public class ContentDTO implements Serializable {
     private Integer viewCount;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
+
+
 }
 

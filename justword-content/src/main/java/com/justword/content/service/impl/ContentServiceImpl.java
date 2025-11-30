@@ -66,7 +66,7 @@ public class ContentServiceImpl extends ServiceImpl<ContentMapper,Content> imple
     /**
      * 分页查询内容列表
      */
-    public IPage<ContentDTO> getContentList(int page, int size, String keyword, String startDate, String endDate, String sortBy, String sortOrder) {
+    public Page<ContentDTO> getContentList(int page, int size, String keyword, String startDate, String endDate, String sortBy, String sortOrder) {
         // 如果有搜索关键词，使用 ES 搜索（ES 搜索不支持日期筛选，需要在结果中过滤）
         if (StringUtils.hasText(keyword)) {
             try {
@@ -96,7 +96,7 @@ public class ContentServiceImpl extends ServiceImpl<ContentMapper,Content> imple
                             ? filteredContents.subList(startIdx, endIdx) 
                             : new java.util.ArrayList<>();
                     
-                    IPage<ContentDTO> dtoPage = new Page<>(page, size, filteredContents.size());
+                    Page<ContentDTO> dtoPage = new Page<>(page, size, filteredContents.size());
                     List<ContentDTO> dtoList = pagedContents.stream()
                             .map(content -> {
                                 ContentDTO dto = new ContentDTO();
@@ -176,7 +176,7 @@ public class ContentServiceImpl extends ServiceImpl<ContentMapper,Content> imple
         }
 
         // 转换为 DTO
-        IPage<ContentDTO> dtoPage = new Page<>(page, size, contentPage.getTotal());
+        Page<ContentDTO> dtoPage = new Page<>(page, size, contentPage.getTotal());
         List<ContentDTO> dtoList = contentPage.getRecords().stream()
                 .map(content -> {
                     ContentDTO dto = new ContentDTO();
@@ -192,7 +192,7 @@ public class ContentServiceImpl extends ServiceImpl<ContentMapper,Content> imple
     /**
      * 获取用户内容列表（支持搜索）
      */
-    public IPage<ContentDTO> getUserContentList(Long userId, int page, int size, String keyword) {
+    public Page<ContentDTO> getUserContentList(Long userId, int page, int size, String keyword) {
         // 如果有搜索关键词，使用 ES 搜索，直接按 userId 过滤（性能更好）
         if (StringUtils.hasText(keyword) && contentSearchService != null) {
             try {
@@ -226,7 +226,7 @@ public class ContentServiceImpl extends ServiceImpl<ContentMapper,Content> imple
         }
         
         // 转换为 DTO
-        IPage<ContentDTO> dtoPage = new Page<>(page, size, contentPage.getTotal());
+        Page<ContentDTO> dtoPage = new Page<>(page, size, contentPage.getTotal());
         List<ContentDTO> dtoList = contentPage.getRecords().stream()
                 .map(content -> {
                     ContentDTO dto = new ContentDTO();
@@ -235,15 +235,15 @@ public class ContentServiceImpl extends ServiceImpl<ContentMapper,Content> imple
                 })
                 .collect(Collectors.toList());
         dtoPage.setRecords(dtoList);
-        
+
         return dtoPage;
     }
     
     /**
      * 将 ES 搜索结果转换为 DTO 分页对象
      */
-    private IPage<ContentDTO> convertSearchResult(ContentSearchService.SearchResult searchResult, int page, int size) {
-        IPage<ContentDTO> dtoPage = new Page<>(page, size, searchResult.getTotal());
+    private Page<ContentDTO> convertSearchResult(ContentSearchService.SearchResult searchResult, int page, int size) {
+        Page<ContentDTO> dtoPage = new Page<>(page, size, searchResult.getTotal());
         List<ContentDTO> dtoList = searchResult.getContents().stream()
                 .map(content -> {
                     ContentDTO dto = new ContentDTO();
@@ -427,5 +427,43 @@ public class ContentServiceImpl extends ServiceImpl<ContentMapper,Content> imple
                 log.warn("发送 ES 删除消息失败，contentId=" + contentId + ", error=" + e.getMessage());
             }
         }
+    }
+    
+    /**
+     * 统计用户发布的内容数量
+     */
+    @Override
+    public Long countByUserId(Long userId) {
+        LambdaQueryWrapper<Content> queryWrapper = new LambdaQueryWrapper<>();
+        queryWrapper.eq(Content::getUserId, userId);
+        return contentMapper.selectCount(queryWrapper).longValue();
+    }
+    
+    /**
+     * 统计用户获得的总点赞数
+     */
+    @Override
+    public Long sumLikeCountByUserId(Long userId) {
+        LambdaQueryWrapper<Content> queryWrapper = new LambdaQueryWrapper<>();
+        queryWrapper.eq(Content::getUserId, userId);
+        queryWrapper.select(Content::getLikeCount);
+        List<Content> contents = contentMapper.selectList(queryWrapper);
+        return contents.stream()
+                .mapToLong(content -> content.getLikeCount() != null ? content.getLikeCount().longValue() : 0L)
+                .sum();
+    }
+    
+    /**
+     * 统计用户获得的总浏览量
+     */
+    @Override
+    public Long sumViewCountByUserId(Long userId) {
+        LambdaQueryWrapper<Content> queryWrapper = new LambdaQueryWrapper<>();
+        queryWrapper.eq(Content::getUserId, userId);
+        queryWrapper.select(Content::getViewCount);
+        List<Content> contents = contentMapper.selectList(queryWrapper);
+        return contents.stream()
+                .mapToLong(content -> content.getViewCount() != null ? content.getViewCount().longValue() : 0L)
+                .sum();
     }
 }

@@ -105,13 +105,13 @@ public class ContentController {
 
     @Operation(summary = "获取用户内容流")
     @GetMapping("/contents")
-    public Result<IPage<ContentDTO>> selectByUserId(
+    public Result<Page<ContentDTO>> selectByUserId(
             @RequestHeader(name = "user-id") String id,
             @RequestParam(required = false, name = "page", defaultValue = "1") Integer page,
             @RequestParam(required = false, name = "size", defaultValue = "10") Integer size,
             @RequestParam(required = false, name = "keyword") String keyword) {
         // 统一走服务层，服务层中会根据 keyword 选择 ES 或数据库查询
-        IPage<ContentDTO> dtoPage = contentServiceImpl.getUserContentList(Long.valueOf(id), page, size, keyword);
+        Page<ContentDTO> dtoPage = contentServiceImpl.getUserContentList(Long.valueOf(id), page, size, keyword);
         return Result.success(dtoPage);
     }
 
@@ -119,6 +119,24 @@ public class ContentController {
     public void initializeEsDatabase() {
         esDBCreateOnConstruction.initializeEsDatabase();
         log.info("initialize es database successfully");
+    }
+    
+    @Operation(summary = "统计用户发布的内容数量")
+    @GetMapping("/statistics/count/{userId}")
+    public Result<Long> countByUserId(@PathVariable Long userId) {
+        return Result.success(contentServiceImpl.countByUserId(userId));
+    }
+    
+    @Operation(summary = "统计用户获得的总点赞数")
+    @GetMapping("/statistics/like-sum/{userId}")
+    public Result<Long> sumLikeCountByUserId(@PathVariable Long userId) {
+        return Result.success(contentServiceImpl.sumLikeCountByUserId(userId));
+    }
+    
+    @Operation(summary = "统计用户获得的总浏览量")
+    @GetMapping("/statistics/view-sum/{userId}")
+    public Result<Long> sumViewCountByUserId(@PathVariable Long userId) {
+        return Result.success(contentServiceImpl.sumViewCountByUserId(userId));
     }
 }
 

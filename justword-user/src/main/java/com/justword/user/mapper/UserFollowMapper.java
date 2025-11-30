@@ -39,4 +39,24 @@ public interface UserFollowMapper {
             """)
     void unfollow(@Param("followerId") Long followerId,
                   @Param("followeeId") Long followeeId);
+    
+    /**
+     * 统计粉丝数（关注该用户的人数）
+     */
+    @Select("""
+                SELECT COUNT(1)
+                FROM user_follow
+                WHERE followee_id = #{userId}
+            """)
+    Integer countFollowers(@Param("userId") Long userId);
+    
+    /**
+     * 统计关注数（该用户关注的人数）
+     */
+    @Select("""
+                SELECT COUNT(1)
+                FROM user_follow
+                WHERE follower_id = #{userId}
+            """)
+    Integer countFollowing(@Param("userId") Long userId);
 }

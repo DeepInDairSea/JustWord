@@ -115,27 +115,30 @@
   </div>
 
   <!-- 只言大厅聊天框 -->
-  <div class="chat-hall-panel side-card">
+  <div class="chat-hall-panel side-card" :class="{ 'is-collapsed': isChatHallCollapsed }">
     <div class="panel-header">
       <div>
         <h3>只言大厅</h3>
-        <p>实时聊天交流</p>
+        <p v-if="!isChatHallCollapsed">实时聊天交流</p>
+        <p v-else class="collapsed-hint">收纳中（显示最新 {{ COLLAPSED_MESSAGE_COUNT }} 条）</p>
       </div>
-      <el-button 
-        class="refresh-btn" 
-        :icon="Refresh" 
-        circle 
-        size="small"
-        @click="refreshMessages"
-        :loading="refreshingMessages"
-      />
+      <div class="header-actions-group">
+        <el-button 
+          class="refresh-btn" 
+          :icon="Refresh" 
+          circle 
+          size="small"
+          @click="refreshMessages"
+          :loading="refreshingMessages"
+        />
+      </div>
     </div>
-    <div class="chat-messages" ref="chatMessagesRef" @wheel.stop>
-      <div v-if="chatMessages.length === 0" class="empty-chat">
+    <div class="chat-messages" ref="chatMessagesRef" @wheel.stop :class="{ 'is-collapsed': isChatHallCollapsed }">
+      <div v-if="displayedMessages.length === 0" class="empty-chat">
         <p>暂无消息，快来发言吧~</p>
       </div>
       <div 
-        v-for="msg in chatMessages" 
+        v-for="msg in displayedMessages" 
         :key="msg.id" 
         class="chat-message"
         :class="{ 'is-own': msg.senderId === userStore.user?.id }"
@@ -159,36 +162,38 @@
         />
       </div>
     </div>
-    <div class="chat-input-area">
-      <el-input
-        v-model="chatInputText"
-        type="textarea"
-        :rows="2"
-        placeholder="输入消息..."
-        maxlength="200"
-        show-word-limit
-        @keyup.enter.ctrl="sendChatMessage"
-        @keyup.enter.exact.prevent="sendChatMessage"
-      />
-      <div class="chat-actions">
-        <el-button 
-          type="primary" 
-          :disabled="!chatInputText.trim() || !userStore.isLoggedIn"
-          @click="sendChatMessage"
-          :loading="sendingMessage"
-        >
-          发送
-        </el-button>
-        <span v-if="!wsConnected && userStore.isLoggedIn" class="connection-status">
-          (离线模式)
-        </span>
+    <transition name="chat-input-slide">
+      <div v-show="!isChatHallCollapsed" class="chat-input-area">
+        <el-input
+          v-model="chatInputText"
+          type="textarea"
+          :rows="2"
+          placeholder="输入消息..."
+          maxlength="200"
+          show-word-limit
+          @keyup.enter.ctrl="sendChatMessage"
+          @keyup.enter.exact.prevent="sendChatMessage"
+        />
+        <div class="chat-actions">
+          <el-button 
+            type="primary" 
+            :disabled="!chatInputText.trim() || !userStore.isLoggedIn"
+            @click="sendChatMessage"
+            :loading="sendingMessage"
+          >
+            发送
+          </el-button>
+          <span v-if="!wsConnected && userStore.isLoggedIn" class="connection-status">
+            (离线模式)
+          </span>
+        </div>
       </div>
-    </div>
+    </transition>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount, nextTick, defineExpose } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick, defineExpose } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Search, Refresh, Plus } from '@element-plus/icons-vue'
@@ -335,6 +340,24 @@ const refreshingMessages = ref(false)
 const wsConnected = ref(false)
 const chatMessagesRef = ref<HTMLElement>()
 const wsClient = getWebSocketClient()
+
+// 折叠时显示的消息数量
+const COLLAPSED_MESSAGE_COUNT = 3
+
+// 计算只言大厅是否应该折叠（当搜索或发布展开时折叠）
+const isChatHallCollapsed = computed(() => {
+  return searchExpanded.value || composeExpanded.value
+})
+
+// 计算要显示的消息列表（折叠时只显示最新的几条）
+const displayedMessages = computed(() => {
+  if (isChatHallCollapsed.value) {
+    // 折叠时只显示最新的几条消息
+    return chatMessages.value.slice(-COLLAPSED_MESSAGE_COUNT)
+  }
+  // 展开时显示所有消息
+  return chatMessages.value
+})
 
 const sendChatMessage = async () => {
   if (!chatInputText.value.trim() || !userStore.isLoggedIn || !userStore.user?.id) {
@@ -565,7 +588,13 @@ defineExpose({
 .chat-hall-panel {
   display: flex;
   flex-direction: column;
-  height: 600px;
+  height: 648px; /* 600px + 18px + 30px */
+  transition: height 0.3s ease;
+
+  &.is-collapsed {
+    height: auto;
+    min-height: 248px; /* 200px + 18px + 30px */
+  }
 }
 
 .chat-hall-panel .panel-header {
@@ -586,12 +615,21 @@ defineExpose({
     font-size: 13px;
     color: #9E9E9E;
   }
+
+  .collapsed-hint {
+    font-size: 12px;
+    color: #9E9E9E;
+    font-style: italic;
+  }
+
+  .header-actions-group {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
 }
 
 .chat-hall-panel .refresh-btn {
-  position: absolute;
-  top: 0;
-  right: 0;
   border: none;
   background: transparent;
   color: #D32F2F;
@@ -606,6 +644,12 @@ defineExpose({
   border-top: 1px solid #F5F5F5;
   border-bottom: 1px solid #F5F5F5;
   min-height: 0;
+  transition: max-height 0.3s ease;
+
+  &.is-collapsed {
+    max-height: 248px; /* 200px + 18px + 30px */
+    overflow-y: auto;
+  }
 }
 
 .chat-message {
@@ -682,5 +726,24 @@ defineExpose({
 .connection-status {
   font-size: 12px;
   color: #9E9E9E;
+}
+
+/* 聊天输入区域过渡动画 */
+.chat-input-slide-enter-active,
+.chat-input-slide-leave-active {
+  transition: all 0.3s ease;
+  max-height: 200px;
+  opacity: 1;
+}
+
+.chat-input-slide-enter-from,
+.chat-input-slide-leave-to {
+  max-height: 0;
+  opacity: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  overflow: hidden;
 }
 </style>

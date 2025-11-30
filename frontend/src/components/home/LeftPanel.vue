@@ -136,6 +136,17 @@ const getSnippet = (text: string) => {
   margin-top: 16px;
 }
 
+.active-authors-panel {
+  /* 固定高度到只言大厅展开时的下沿 */
+  /* 计算：只言大厅648px - 热门只言面板(约360px + padding 40px + header约50px) - 间距16px ≈ 182px */
+  /* 但考虑到热门只言面板内容可能更多，使用更大的高度值 */
+  min-height: 272px;
+  height: 272px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .active-authors-panel .panel-header h3 {
   margin: 0 0 8px 0;
   font-size: 18px;
@@ -153,6 +164,15 @@ const getSnippet = (text: string) => {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  flex: 1;
+  overflow-y: auto;
+  /* 隐藏滚动条但保持滚动功能 */
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* IE 和 Edge */
+  
+  &::-webkit-scrollbar {
+    display: none; /* Chrome, Safari, Opera */
+  }
 }
 .active-authors-panel .author-item {
   display: flex;

@@ -1,8 +1,9 @@
 package com.justword.user.service.impl;
 
+import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInfo;
+import com.justword.common.dto.ContentDTO;
 import com.justword.common.result.Result;
 import com.justword.feign.ContentFeign;
 import com.justword.feign.entity.Content;
@@ -26,33 +27,30 @@ public class UserContentServiceImpl implements IUserContentService {
 //        PageInfo<Object> objectPageInfo = new PageInfo<>();
 //        Page<ContentVO> voPage = new Page<>(page, size);
         //openfeign远程查询
-        Result<PageInfo<Content>> pageInfoResult;
+        Result<Page<ContentDTO>> pageInfoResult;
         try {
              pageInfoResult = contentFeign.selectByUserId(page, size);
         }catch (Exception e){
             throw e;
         }
-        List<Content> contents = pageInfoResult.getData().getList();
+        List<ContentDTO> contentsDto = pageInfoResult.getData().getRecords();
+
         long total = pageInfoResult.getData().getTotal();
+        if (total == 0) return null;
 
 //        BeanUtils.copyProperties(list, voPage);
 //        voPage.setCurrent(page);
 //        voPage.setSize(size);
 //        voPage.setTotal(list.size());
-        ArrayList<ContentVO> voList = new ArrayList<>();
-        for (Content content : contents) {
+        ArrayList<ContentVO> contentsList = new ArrayList<>();
+        for (ContentDTO content : contentsDto) {
             ContentVO contentVO = ContentVO.from(content);
-//            ContentVO contentVO = new ContentVO();
             BeanUtils.copyProperties(content, contentVO);
-            voList.add(contentVO);
+            contentsList.add(contentVO);
         }
         //
-        PageInfo<ContentVO> pageInfo = new PageInfo<>(voList);
+        PageInfo<ContentVO> pageInfo = new PageInfo<>(contentsList);
         pageInfo.setTotal(total);
-
-//        List<ContentVO> records = list.stream()
-//                .map(ContentVO::from)
-//                .collect(Collectors.toList());
         return Result.success(pageInfo);
     }
 }

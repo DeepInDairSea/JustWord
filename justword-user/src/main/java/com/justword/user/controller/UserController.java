@@ -5,8 +5,10 @@ import com.justword.common.dto.UserDTO;
 import com.justword.common.result.Result;
 import com.justword.user.entity.vo.ContentVO;
 import com.justword.user.entity.vo.UserProfileVO;
+import com.justword.user.entity.vo.UserStatisticsVO;
 import com.justword.user.service.IUserContentService;
 import com.justword.user.service.IUserService;
+import com.justword.user.service.IUserStatisticsService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +26,8 @@ public class UserController {
     private final IUserService userService;
 
     private final IUserContentService userContentService;
+    
+    private final IUserStatisticsService userStatisticsService;
     
     @Operation(summary = "获取当前用户信息")
     @GetMapping("/me")
@@ -76,5 +80,16 @@ public class UserController {
             @RequestParam(name = "size", defaultValue = "10") Integer size) {
         return userContentService.listUserContents(id, page, size);
     }
-}
+    
+    @Operation(summary = "获取用户统计数据")
+    @GetMapping("/{id}/statistics")
+    public Result<UserStatisticsVO> getUserStatistics(@PathVariable(name = "id") Long id) {
+        return Result.success(userStatisticsService.getUserStatistics(id));
+    }
+    
+    @Operation(summary = "刷新用户统计数据")
+    @PostMapping("/{id}/statistics/refresh")
+    public Result<UserStatisticsVO> refreshUserStatistics(@PathVariable(name = "id") Long id) {
+        return Result.success(userStatisticsService.refreshUserStatistics(id));
+    }
 

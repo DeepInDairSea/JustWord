@@ -34,8 +34,8 @@
                 <el-dropdown-item command="usercenter">个人主页</el-dropdown-item>
                 <el-dropdown-item command="favorites">我的收藏</el-dropdown-item>
                 <el-dropdown-item command="likes">我的点赞</el-dropdown-item>
+                <el-dropdown-item command="statistics">数据统计</el-dropdown-item>
                 <el-dropdown-item command="profile">个人信息</el-dropdown-item>
-                <el-dropdown-item command="info">我的信息</el-dropdown-item>
                 <el-dropdown-item command="switch">切换账号</el-dropdown-item>
                 <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
               </el-dropdown-menu>
@@ -106,6 +106,13 @@ const handleCommand = (command: string) => {
       return
     }
     router.push(`/user/${userStore.user.id}`)
+  } else if (command === 'statistics') {
+    if (!userStore.isLoggedIn || !userStore.user?.id) {
+      ElMessage.warning('请先登录')
+      router.push('/login')
+      return
+    }
+    router.push(`/user/${userStore.user.id}?mode=statistics`)
   } else if (command === 'profile') {
     if (!userStore.isLoggedIn) {
       ElMessage.warning('请先登录')
