@@ -1,31 +1,22 @@
 package com.justword.content.controller;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.github.pagehelper.PageHelper;
-import com.github.pagehelper.PageInfo;
 import com.justword.common.dto.ContentDTO;
 import com.justword.common.result.Result;
 import com.justword.content.entity.Content;
-//import com.justword.content.service.ContentService;
-//import com.justword.content.service.IContentService;
 import com.justword.content.service.IContentService;
+import com.justword.content.service.IFavoriteService;
+import com.justword.content.service.ILikeService;
 import com.justword.content.util.EsDBCreateOnConstruction;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.websocket.server.PathParam;
+import jakarta.validation.constraints.Null;
 import lombok.Data;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.List;
-import java.util.stream.Collectors;
 
 /**
  * 内容控制器
@@ -45,14 +36,14 @@ public class ContentController {
     private EsDBCreateOnConstruction esDBCreateOnConstruction;
 
     @Autowired
-    private com.justword.content.service.IFavoriteService favoriteService;
+    private IFavoriteService favoriteService;
 
     @Autowired
-    private com.justword.content.service.ILikeService likeService;
+    private ILikeService likeService;
 
     @Operation(summary = "创建内容")
     @PostMapping("/create")
-    public Result<ContentDTO> createContent(
+    public Result<Content> createContent(
             @RequestHeader("X-User-Id") Long userId,
             @RequestBody @Validated CreateContentRequest request) {
         return Result.success(contentServiceImpl.createContent(userId, request.getText()));
@@ -60,7 +51,7 @@ public class ContentController {
 
     @Operation(summary = "分页查询内容列表")
     @GetMapping("/list")
-    public Result<IPage<ContentDTO>> getContentList(
+    public Result<Page<ContentDTO>> getContentList(
             @RequestParam(name = "page", defaultValue = "1", required = false) int page,
             @RequestParam(name = "size", defaultValue = "10", required = false) int size,
             @RequestParam(name = "keyword", required = false) String keyword,
@@ -69,7 +60,7 @@ public class ContentController {
             @RequestParam(name = "sortBy", required = false) String sortBy,
             @RequestParam(name = "sortOrder", required = false) String sortOrder) {
         // 统一走服务层，服务层中会根据 keyword 选择 ES 或数据库查询
-        IPage<ContentDTO> dtoPage = contentServiceImpl.getContentList(page, size, keyword, startDate, endDate, sortBy, sortOrder);
+        Page<ContentDTO> dtoPage = contentServiceImpl.getContentList(page, size, keyword, startDate, endDate, sortBy, sortOrder);
         return Result.success(dtoPage);
     }
 
@@ -90,7 +81,7 @@ public class ContentController {
 
     @Operation(summary = "删除内容")
     @DeleteMapping("/{id}")
-    public Result<?> deleteContent(
+    public Result<Null> deleteContent(
             @PathVariable Long id,
             @RequestHeader("X-User-Id") Long userId) {
         contentServiceImpl.deleteContent(id, userId);
@@ -169,4 +160,6 @@ public class ContentController {
         return Result.success(likeService.countUserLikes(userId));
     }
 }
+
+
 

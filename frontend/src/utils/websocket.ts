@@ -1,77 +1,122 @@
+import { Client, IMessage } from '@stomp/stompjs'
+// 使用浏览器构建版本，避免在 Vite 中出现 global 未定义问题
+import SockJS from 'sockjs-client/dist/sockjs.js'
 import { ElMessage } from 'element-plus'
-import type { Message } from '@/api/message'
 
-export interface WebSocketMessage {
-  type: 'message' | 'user_online' | 'error'
-  data: any
-}
-
+// WebSocket/STOMP 客户端封装（方案 A：遵循后端 STOMP + SockJS 规则）
 export class WebSocketClient {
-  private ws: WebSocket | null = null
-  private url: string
+  private client: Client | null = null
   private userId: number | null = null
   private reconnectAttempts = 0
-  private maxReconnectAttempts = 5
-  private reconnectDelay = 3000
-  private heartbeatInterval: number | null = null
-  private messageHandlers: Map<string, (data: any) => void> = new Map()
-  private isManualClose = false
+  private readonly maxReconnectAttempts = 5
+  private readonly reconnectDelay = 3000
+  private readonly url: string
+  private readonly messageHandlers: Map<string, (data: any) => void> = new Map()
 
   constructor(url: string) {
     this.url = url
   }
 
   /**
-   * 连接 WebSocket
+   * 连接 STOMP WebSocket
+   * - 后端端点：/ws/message （SockJS）
+   * - 用户标识：通过 CONNECT 帧头中的 user-id 传递，后端在 WebSocketSecurityConfig 中读取
    */
   connect(userId: number, token: string): Promise<void> {
+    this.userId = userId
+
     return new Promise((resolve, reject) => {
-      if (this.ws?.readyState === WebSocket.OPEN) {
+      if (this.client && this.client.connected) {
         resolve()
         return
       }
 
-      this.userId = userId
-      this.isManualClose = false
-
-      try {
-        // 使用 SockJS 或原生 WebSocket
-        const wsUrl = `${this.url}?user-id=${userId}`
-        this.ws = new WebSocket(wsUrl)
-
-        this.ws.onopen = () => {
-          console.log('WebSocket 连接成功')
-          this.reconnectAttempts = 0
-          this.startHeartbeat()
-          this.notifyUserOnline()
-          resolve()
-        }
-
-        this.ws.onmessage = (event) => {
-          try {
-            const message: WebSocketMessage = JSON.parse(event.data)
-            this.handleMessage(message)
-          } catch (error) {
-            console.error('解析 WebSocket 消息失败:', error)
-          }
-        }
-
-        this.ws.onerror = (error) => {
-          console.error('WebSocket 错误:', error)
-          reject(error)
-        }
-
-        this.ws.onclose = () => {
-          console.log('WebSocket 连接关闭')
-          this.stopHeartbeat()
-          
-          if (!this.isManualClose && this.reconnectAttempts < this.maxReconnectAttempts) {
-            this.reconnect()
-          }
-        }
-      } catch (error) {
-        reject(error)
+      const headers: Record<string, string> = {
+        'user-id': String(userId)
       }
+      if (token) {
+        headers.Authorization = `Bearer ${token}`
+      }
+
+      // 创建 STOMP 客户端，使用 SockJS 连接后端 /ws/message 端点
+      const client = new Client({
+        // 使用 SockJS 工厂，而不是直接使用 brokerURL（便于兼容跨域和负载均衡）
+        webSocketFactory: () => {
+          // 直接连消息服务端口（8085），避免依赖 Gateway 对 /ws 的代理
+          const host = window.location.hostname
+          const sockUrl = `http://${host}:8085/ws/message`
+          return new SockJS(sockUrl)
+        },
+        connectHeaders: headers,
+        // 心跳配置（与后端互通）
+        heartbeatIncoming: 30000,
+        heartbeatOutgoing: 30000,
+        reconnectDelay: this.reconnectDelay
+      })
+
+      client.onConnect = (frame) => {
+        console.log('STOMP 已连接', frame.headers)
+        this.client = client
+        this.reconnectAttempts = 0
+
+        // 订阅用户队列：/user/{userId}/queue/messages（私信）
+        // const userDestination = `/user/${userId}/queue/messages`
+        //正确写法：订阅 Spring 用户目的地时只写 /user/queue/...，服务会根据当前会话自动路由到该用户的 session。
+        const userDestination = `/user/queue/messages`
+        client.subscribe(userDestination, (message: IMessage) => {
+          this.handleMessageFrame(message)
+        })
+
+        // 订阅大厅广播：/topic/hall
+        client.subscribe('/topic/hall', (message: IMessage) => {
+          this.handleMessageFrame(message)
+        })
+
+        // 通知后端：用户上线（对应 @MessageMapping(\"/user/online\")）
+        try {
+          client.publish({
+            destination: '/app/user/online',
+            body: JSON.stringify({
+              // 使用 sessionId 或 URL 作为连接 ID，这里简单使用 STOMP session header
+              connectionId: frame.headers['session'] || `session-${Date.now()}`
+            })
+          })
+        } catch (error) {
+          console.error('通知用户上线失败:', error)
+        }
+
+        resolve()
+      }
+
+      client.onStompError = (frame) => {
+        console.error('STOMP 错误', frame.headers['message'], frame.body)
+        ElMessage.error('消息服务连接错误')
+      }
+
+      client.onWebSocketError = (event) => {
+        console.error('WebSocket 错误', event)
+        if (!client.connected) {
+          reject(event instanceof Error ? event : new Error('WebSocket 连接失败'))
+        }
+      }
+
+      client.onWebSocketClose = () => {
+        console.log('WebSocket 已关闭')
+        this.client = null
+        if (this.reconnectAttempts < this.maxReconnectAttempts) {
+          this.reconnectAttempts++
+          setTimeout(() => {
+            if (this.userId) {
+              const newToken = localStorage.getItem('accessToken') || ''
+              this.connect(this.userId, newToken).catch((error) => {
+                console.error('重连消息服务失败:', error)
+              })
+            }
+          }, this.reconnectDelay)
+        }
+      }
+
+      client.activate()
     })
   }
 
@@ -79,30 +124,32 @@ export class WebSocketClient {
    * 断开连接
    */
   disconnect() {
-    this.isManualClose = true
-    this.stopHeartbeat()
-    if (this.ws) {
-      this.ws.close()
-      this.ws = null
+    if (this.client) {
+      this.client.deactivate()
+      this.client = null
     }
   }
 
   /**
    * 发送消息
+   * 对应后端 @MessageMapping(\"/message/send\")
    */
   sendMessage(receiverId: number, content: string, messageType: string = 'text') {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      ElMessage.warning('连接未建立，请稍后再试')
+    if (!this.client || !this.client.connected) {
+      ElMessage.warning('消息服务未连接，请稍后再试')
       return false
     }
 
     try {
-      const message = {
+      const payload = {
         receiverId,
         content,
         messageType
       }
-      this.ws.send(JSON.stringify(message))
+      this.client.publish({
+        destination: '/app/message/send',
+        body: JSON.stringify(payload)
+      })
       return true
     } catch (error) {
       console.error('发送消息失败:', error)
@@ -112,49 +159,24 @@ export class WebSocketClient {
   }
 
   /**
-   * 通知用户上线
+   * 处理从 /user/{userId}/queue/messages 收到的消息
+   * 后端发送的是 Message 或 Message 列表，这里统一透传给前端回调
    */
-  private notifyUserOnline() {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      return
-    }
-
+  private handleMessageFrame(frame: IMessage) {
     try {
-      const message = {
-        connectionId: this.ws.url // 使用连接 URL 作为连接ID
+      const body = frame.body ? JSON.parse(frame.body) : null
+      const handler = this.messageHandlers.get('message')
+      if (handler) {
+        handler(body)
       }
-      this.ws.send(JSON.stringify(message))
     } catch (error) {
-      console.error('通知用户上线失败:', error)
-    }
-  }
-
-  /**
-   * 处理接收到的消息
-   */
-  private handleMessage(message: WebSocketMessage) {
-    switch (message.type) {
-      case 'message':
-        // 触发消息处理器
-        const messageHandler = this.messageHandlers.get('message')
-        if (messageHandler) {
-          messageHandler(message.data)
-        }
-        break
-      case 'user_online':
-        const onlineHandler = this.messageHandlers.get('user_online')
-        if (onlineHandler) {
-          onlineHandler(message.data)
-        }
-        break
-      case 'error':
-        ElMessage.error(message.data?.message || '发生错误')
-        break
+      console.error('解析 STOMP 消息失败:', error)
     }
   }
 
   /**
    * 注册消息处理器
+   * event: \"message\" | 自定义事件
    */
   on(event: string, handler: (data: any) => void) {
     this.messageHandlers.set(event, handler)
@@ -168,50 +190,10 @@ export class WebSocketClient {
   }
 
   /**
-   * 重连
-   */
-  private reconnect() {
-    this.reconnectAttempts++
-    console.log(`尝试重连 (${this.reconnectAttempts}/${this.maxReconnectAttempts})...`)
-    
-    setTimeout(() => {
-      if (this.userId) {
-        const token = localStorage.getItem('accessToken') || ''
-        this.connect(this.userId, token).catch((error) => {
-          console.error('重连失败:', error)
-        })
-      }
-    }, this.reconnectDelay)
-  }
-
-  /**
-   * 开始心跳
-   */
-  private startHeartbeat() {
-    this.stopHeartbeat()
-    this.heartbeatInterval = window.setInterval(() => {
-      if (this.ws?.readyState === WebSocket.OPEN) {
-        // 发送心跳消息（ping）
-        this.ws.send(JSON.stringify({ type: 'ping' }))
-      }
-    }, 30000) // 30秒心跳
-  }
-
-  /**
-   * 停止心跳
-   */
-  private stopHeartbeat() {
-    if (this.heartbeatInterval) {
-      clearInterval(this.heartbeatInterval)
-      this.heartbeatInterval = null
-    }
-  }
-
-  /**
    * 检查连接状态
    */
   isConnected(): boolean {
-    return this.ws?.readyState === WebSocket.OPEN
+    return !!this.client && this.client.connected
   }
 }
 
@@ -220,13 +202,11 @@ let wsClient: WebSocketClient | null = null
 
 export function getWebSocketClient(): WebSocketClient {
   if (!wsClient) {
-    // 根据环境配置 WebSocket URL
-    // 注意：如果使用 Gateway，需要确保 Gateway 支持 WebSocket 转发
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const host = window.location.host
-    // 使用 /ws/message 路径，Gateway 会转发到消息服务
-    const wsUrl = `${protocol}//${host}/ws/message`
-    wsClient = new WebSocketClient(wsUrl)
+    // 这里的 URL 仅用于标识后端 SockJS 端点的基础路径
+    // 实际连接时会在 connect() 中构造完整地址
+    const host = window.location.hostname
+    const url = `http://${host}:8085/ws/message`
+    wsClient = new WebSocketClient(url)
   }
   return wsClient
 }

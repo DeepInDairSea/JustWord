@@ -16,7 +16,7 @@ public interface MessageMapper extends BaseMapper<Message> {
     
     /**
      * 查询用户未接收的消息（最近N天内）
-     * @param receiverId 接收者ID
+     * @param receiverId 接收者ID（0 代表大厅消息）
      * @param status 消息状态
      * @param startTime 开始时间（用于限制查询范围）
      * @return 消息列表

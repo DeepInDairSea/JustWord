@@ -1,6 +1,6 @@
 package com.justword.content.service;
 
-import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.justword.content.entity.Content;
 import com.justword.content.entity.UserLike;
@@ -15,7 +15,7 @@ public interface ILikeService extends IService<UserLike> {
     Long getLikeCount(Long contentId);
     void deleteByContentId(Long contentId);
     void deleteByUserId(Long userId);
-    IPage<Content> getLikeContents(Long userId, int page, int size, String keyword);
+    Page<Content> getLikeContents(Long userId, int page, int size, String keyword);
     Map<Long, Boolean> batchCheckLiked(Long userId, List<Long> contentIds);
     Map<Long, Long> batchGetLikeCounts(List<Long> contentIds);
     Long countUserLikes(Long userId);

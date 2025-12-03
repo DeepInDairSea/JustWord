@@ -1,7 +1,6 @@
 package com.justword.content.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.justword.common.dto.ContentDTO;
@@ -54,7 +53,7 @@ public class ContentServiceImpl extends ServiceImpl<ContentMapper,Content> imple
      * 创建内容
      */
     @Transactional(rollbackFor = Exception.class)
-    public ContentDTO createContent(Long userId, String text) {
+    public Content createContent(Long userId, String text) {
         Content content = new Content();
         content.setUserId(userId);
         content.setText(text);
@@ -71,9 +70,9 @@ public class ContentServiceImpl extends ServiceImpl<ContentMapper,Content> imple
         // 通过 RabbitMQ 异步更新用户的发布内容统计（增量更新）
         sendStatisticsIncrementMessage(userId, "CONTENT_COUNT", 1);
 
-        ContentDTO contentDTO = new ContentDTO();
-        BeanUtils.copyProperties(content, contentDTO);
-        return contentDTO;
+//        ContentDTO contentDTO = new ContentDTO();
+//        BeanUtils.copyProperties(content, contentDTO);
+        return content;
     }
     
     /**
@@ -256,15 +255,25 @@ public class ContentServiceImpl extends ServiceImpl<ContentMapper,Content> imple
                      .orderByDesc(Content::getCreateTime);
         Page<Content> contentPage = contentMapper.selectPage(pageParam, contentWrapper);
         
-        // 异步为本次返回的内容增加浏览量
+        // 批量更新浏览量（优化：使用批量更新而不是逐个发送消息）
         if (contentPage.getRecords() != null && !contentPage.getRecords().isEmpty()) {
-            contentPage.getRecords().forEach(content ->
-                    rabbitTemplate.convertAndSend(
-                            RabbitMqConstantsInterface.VIEW_LIKE_EXCHANGE_NAME,
-                            RabbitMqConstantsInterface.VIEW_LIKE_ROUTING_KEY,
-                            content.getId()
-                    )
-            );
+            List<Long> contentIds = contentPage.getRecords().stream()
+                    .map(Content::getId)
+                    .collect(Collectors.toList());
+            
+            try {
+                contentMapper.batchIncrementViewCount(contentIds);
+            } catch (Exception e) {
+                log.warn("批量更新浏览量失败，降级为单个更新: {}", e.getMessage());
+                // 降级为单个更新
+                contentPage.getRecords().forEach(content ->
+                        rabbitTemplate.convertAndSend(
+                                RabbitMqConstantsInterface.VIEW_LIKE_EXCHANGE_NAME,
+                                RabbitMqConstantsInterface.VIEW_LIKE_ROUTING_KEY,
+                                content.getId()
+                        )
+                );
+            }
         }
         
         // 转换为 DTO
@@ -387,6 +396,31 @@ public class ContentServiceImpl extends ServiceImpl<ContentMapper,Content> imple
             
             // 异步同步到 ES
             syncSearchIndex(content);
+        }
+    }
+    
+    /**
+     * 批量增加浏览量（优化性能，减少数据库操作）
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void batchIncrementViewCount(List<Long> contentIds) {
+        if (contentIds == null || contentIds.isEmpty()) {
+            return;
+        }
+        
+        // 批量更新浏览量（使用 SQL 批量更新，性能更好）
+        contentMapper.batchIncrementViewCount(contentIds);
+        
+        // 异步批量同步到 ES（可选，如果不需要实时同步可以注释掉）
+        if (contentSearchService != null) {
+            contentIds.forEach(contentId ->
+                    rabbitTemplate.convertAndSend(
+                            RabbitMqConstantsInterface.ES_SYNC_EXCHANGE_NAME,
+                            RabbitMqConstantsInterface.ES_SYNC_ROUTING_KEY,
+                            contentId
+                    )
+            );
         }
     }
     

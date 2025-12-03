@@ -23,19 +23,39 @@ public class WebSocketSecurityConfig implements ChannelInterceptor {
     public Message<?> preSend(Message<?> message, MessageChannel channel) {
         StompHeaderAccessor accessor = MessageHeaderAccessor.getAccessor(message, StompHeaderAccessor.class);
         
-        if (accessor != null && StompCommand.CONNECT.equals(accessor.getCommand())) {
+        if (accessor == null) {
+            return message;
+        }
+
+        if (StompCommand.CONNECT.equals(accessor.getCommand())) {
             // 从请求头获取用户ID（实际应该从 JWT token 中解析）
             String userId = accessor.getFirstNativeHeader("user-id");
             if (userId != null) {
-                // 创建 Principal 对象，用于后续消息处理中识别用户
-                Principal principal = () -> userId;
+                final String uid = userId;
+                Principal principal = () -> uid;
                 accessor.setUser(principal);
+                if (accessor.getSessionAttributes() != null) {
+                    accessor.getSessionAttributes().put("user-id", userId);
+                }
                 log.info("WebSocket 连接认证: userId={}", userId);
             } else {
                 log.warn("WebSocket 连接缺少用户ID");
             }
+        } else {
+            // SockJS 在部分帧中不会自动携带 Principal，这里从 session 中恢复
+            String userId = null;
+            if (accessor.getSessionAttributes() != null) {
+                Object attr = accessor.getSessionAttributes().get("user-id");
+                if (attr instanceof String s && !s.isBlank()) {
+                    userId = s;
+                }
+            }
+            if (accessor.getUser() == null && userId != null) {
+                final String uid = userId;
+                accessor.setUser(() -> uid);
+            }
         }
-        
+
         return message;
     }
 }

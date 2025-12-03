@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
+import { useUserStore } from '@/stores/user'
 
 const request = axios.create({
   baseURL: '/api',
@@ -12,8 +13,27 @@ request.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('accessToken')
     if (token) {
+      config.headers = config.headers || {}
       config.headers.Authorization = `Bearer ${token}`
     }
+
+    // 补充所有后端可能读取的用户ID请求头，避免出现 null / 读取不到的情况
+    try {
+      const userStore = useUserStore()
+      const userId = userStore.user?.id
+      if (userId) {
+        config.headers = config.headers || {}
+        const h = config.headers as any
+        // 消息模块 & 部分内容接口：user-id
+        h['user-id'] = String(userId)
+        // 用户、内容、点赞、收藏等模块：X-User-Id / user-Id
+        h['X-User-Id'] = String(userId)
+        h['user-Id'] = String(userId)
+      }
+    } catch {
+      // 如果在非 Pinia 环境（极少数情况）失败，忽略即可
+    }
+
     return config
   },
   (error) => {
@@ -72,4 +92,6 @@ request.interceptors.response.use(
 )
 
 export default request
+
+
 

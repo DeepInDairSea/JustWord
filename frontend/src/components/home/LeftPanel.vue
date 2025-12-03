@@ -9,7 +9,16 @@
         <li v-for="hot in hotContents" :key="hot.id" class="hot-item">
           <el-avatar :src="hot.avatar" :size="48" />
           <div class="hot-info">
-            <div class="nickname">{{ hot.nickname }}</div>
+            <div class="nickname-row">
+              <span class="nickname">
+                {{ (hot.userId && globalUserBatchLoader.getUser(hot.userId)?.nickname) || hot.nickname }}
+              </span>
+              <FollowBadge
+                v-if="hot.userId && userStore.user?.id !== hot.userId"
+                :user-id="hot.userId"
+                :profile="hot.userId ? globalUserBatchLoader.getUser(hot.userId) : null"
+              />
+            </div>
             <div class="snippet">{{ getSnippet(hot.text) }}</div>
           </div>
           <span class="hot-score">
@@ -31,7 +40,16 @@
         <li v-for="(a, i) in activeAuthors" :key="a.nickname + i" class="author-item">
           <el-avatar :src="a.avatar" :size="40" />
           <div class="author-info">
-            <div class="nickname">{{ a.nickname || '匿名' }}</div>
+            <div class="nickname-row">
+              <span class="nickname">
+                {{ (a.userId && globalUserBatchLoader.getUser(a.userId)?.nickname) || a.nickname || '匿名' }}
+              </span>
+              <FollowBadge
+                v-if="a.userId && userStore.user?.id !== a.userId"
+                :user-id="a.userId"
+                :profile="a.userId ? globalUserBatchLoader.getUser(a.userId) : null"
+              />
+            </div>
             <div class="meta">近贴 {{ a.count }} · 获赞 {{ a.likes }}</div>
           </div>
           <span class="rank">#{{ i + 1 }}</span>
@@ -44,13 +62,33 @@
 
 <script setup lang="ts">
 import type { Content } from '@/types/content'
+import { useUserStore } from '@/stores/user'
+import FollowBadge from '@/components/common/FollowBadge.vue'
+import { globalUserBatchLoader } from '@/composables/useUserBatchLoader'
+import { onMounted } from 'vue'
 
 const HOT_SNIPPET_LENGTH = 48
 
-defineProps<{
-  hotContents: Content[],
-  activeAuthors: Array<{ avatar?: string; nickname: string; count: number; likes: number }>
+const props = defineProps<{
+  hotContents: Content[]
+  activeAuthors: Array<{ userId?: number; avatar?: string; nickname: string; count: number; likes: number }>
 }>()
+
+const userStore = useUserStore()
+
+// 收集所有需要查询的用户 ID，添加到批量查询队列
+onMounted(() => {
+  const userIds: number[] = []
+  props.hotContents.forEach((c: any) => {
+    if (c.userId) userIds.push(c.userId)
+  })
+  props.activeAuthors.forEach((a) => {
+    if (a.userId) userIds.push(a.userId)
+  })
+  if (userIds.length > 0) {
+    globalUserBatchLoader.addUsers(userIds)
+  }
+})
 
 const getSnippet = (text: string) => {
   if (!text) return ''

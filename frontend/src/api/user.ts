@@ -21,6 +21,10 @@ export function unfollowUser(userId: number) {
   return request.delete(`/user/${userId}/follow`)
 }
 
+export function batchGetUserProfiles(ids: number[]) {
+  return request.post<User[]>('/user/batch-profiles', { ids })
+}
+
 export interface UserStatistics {
   userId: number
   contentCount: number
@@ -41,4 +45,6 @@ export function getUserStatistics(userId: number) {
 export function refreshUserStatistics(userId: number) {
   return request.post<UserStatistics>(`/user/${userId}/statistics/refresh`)
 }
+
+
 

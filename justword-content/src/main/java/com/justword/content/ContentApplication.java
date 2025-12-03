@@ -18,7 +18,7 @@ import com.justword.feign.config.FeignConfiguration;
 @EnableDiscoveryClient
 @EnableFeignClients(basePackages = "com.justword.feign", defaultConfiguration = FeignConfiguration.class)
 @EnableAsync
-@MapperScan("com.justword.content.mapper")
+//@MapperScan("com.justword.content.mapper")
 //@ComponentScan("com.justword.content")
 public class ContentApplication {
     
@@ -26,4 +26,6 @@ public class ContentApplication {
         SpringApplication.run(ContentApplication.class, args);
     }
 }
+
+
 

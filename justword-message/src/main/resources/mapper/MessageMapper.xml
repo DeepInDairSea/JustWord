@@ -1,13 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.justword.message.mapper.MessageMapper">
-    
-    <!-- 查询用户未接收的消息 -->
+
+    <!-- 查询用户未接收的消息
+         规则：
+         - receiver_id = 0 表示大厅消息，所有用户都能看到
+         - receiver_id = 指定用户ID 表示一对一消息，仅该用户能看到
+    -->
     <select id="selectUnreceivedMessages" resultType="Message">
-        SELECT * FROM messages
-        WHERE receiver_id = #{receiverId}
-          AND status = #{status}
+        SELECT *
+        FROM messages
+        WHERE status = #{status}
           AND create_time &gt;= #{startTime}
+          AND (receiver_id = 0 OR receiver_id = #{receiverId})
         ORDER BY create_time ASC
     </select>
     

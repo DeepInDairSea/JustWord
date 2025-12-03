@@ -149,11 +149,18 @@
           :size="32" 
         />
         <div class="message-content">
-          <div class="message-header">
-            <span class="sender-name">{{ msg.senderNickname || '匿名用户' }}</span>
+          <div class="message-header sender-row">
+            <span class="sender-name">{{ msg.senderNickname || ('用户' + msg.senderId) }}</span>
+            <FollowBadge
+              v-if="msg.senderId && userStore.user?.id !== msg.senderId"
+              :user-id="msg.senderId"
+            />
             <span class="message-time">{{ formatMessageTime(msg.createTime) }}</span>
           </div>
-          <div class="message-text">{{ msg.content }}</div>
+          <div class="message-text">
+            <span v-if="msg.isPrivate" class="private-label">{{ msg.privateLabel || '私信' }}</span>
+            {{ msg.content }}
+          </div>
         </div>
         <el-avatar 
           v-if="msg.senderId === userStore.user?.id"
@@ -202,6 +209,7 @@ import { createContent } from '@/api/content'
 import { getWebSocketClient } from '@/utils/websocket'
 import { getUnreceivedMessages, sendMessage as sendMessageApi } from '@/api/message'
 import type { Message } from '@/api/message'
+import FollowBadge from '@/components/common/FollowBadge.vue'
 
 const userStore = useUserStore()
 const router = useRouter()
@@ -333,7 +341,12 @@ const submitContent = async () => {
 }
 
 // --- 只言大厅 ---
-const chatMessages = ref<Message[]>([])
+interface ChatMessage extends Message {
+  isPrivate?: boolean
+  privateLabel?: string
+}
+
+const chatMessages = ref<ChatMessage[]>([])
 const chatInputText = ref('')
 const sendingMessage = ref(false)
 const refreshingMessages = ref(false)
@@ -359,6 +372,36 @@ const displayedMessages = computed(() => {
   return chatMessages.value
 })
 
+const parsePrivateMessage = (raw: string) => {
+  const trimmed = raw.trim()
+  const match = trimmed.match(/^@(\d+)[\s:：]*(.*)$/)
+  if (match) {
+    const receiverId = Number(match[1])
+    if (!Number.isNaN(receiverId)) {
+      const content = match[2]?.trim() || ''
+      return { receiverId, content }
+    }
+  }
+  return null
+}
+
+const shouldDisplayMessage = (message: Message) => {
+  const isPrivate = !!message.receiverId && message.receiverId !== 0
+  if (!isPrivate) {
+    return true
+  }
+  return message.receiverId === userStore.user?.id
+}
+
+const enrichMessage = (message: Message): ChatMessage => {
+  const isPrivate = !!message.receiverId && message.receiverId !== 0
+  return {
+    ...message,
+    isPrivate,
+    privateLabel: isPrivate ? `@${message.senderNickname || '用户' + message.senderId}` : undefined
+  }
+}
+
 const sendChatMessage = async () => {
   if (!chatInputText.value.trim() || !userStore.isLoggedIn || !userStore.user?.id) {
     ElMessage.warning('请先登录')
@@ -366,31 +409,47 @@ const sendChatMessage = async () => {
   }
 
   sendingMessage.value = true
-  const content = chatInputText.value.trim()
+  const rawContent = chatInputText.value.trim()
   chatInputText.value = ''
 
+  const privateInfo = parsePrivateMessage(rawContent)
+  const receiverId = privateInfo ? privateInfo.receiverId : 0
+  const content = privateInfo ? privateInfo.content : rawContent
+
+  if (!content) {
+    ElMessage.warning('请输入消息内容')
+    return
+  }
+
   try {
-    let success = wsConnected.value ? wsClient.sendMessage(0, content, 'text') : false
+    let success = false
+
+    if (wsConnected.value) {
+      // WebSocket 模式：优先通过 STOMP 发送，让后端广播/推送并回显，避免本地重复追加
+      success = wsClient.sendMessage(receiverId, content, 'text')
+    }
+
     if (!success) {
-      await sendMessageApi({ receiverId: 0, content, messageType: 'text' })
+      // 如果 WS 不可用，则退回 REST 接口发送，并本地追加一条消息（离线模式）
+      const resp = await sendMessageApi({ receiverId, content, messageType: 'text' })
+      const message = (resp.data as any).data as Message
+      if (receiverId === 0) {
+        chatMessages.value.push(enrichMessage({
+          ...message,
+          senderNickname: userStore.user.nickname || '我',
+          senderAvatar: userStore.user.avatar
+        }))
+        scrollToBottom()
+      } else {
+        ElMessage.success('私信已发送')
+      }
+      if (!wsConnected.value) initWebSocket().catch(() => {})
+    } else if (receiverId !== 0) {
+      ElMessage.success('私信已发送')
     }
-    const newMessage: Message = {
-      id: Date.now(),
-      senderId: userStore.user.id,
-      receiverId: 0,
-      content,
-      messageType: 'text',
-      status: 'sent',
-      createTime: new Date().toISOString(),
-      senderNickname: userStore.user.nickname || '我',
-      senderAvatar: userStore.user.avatar
-    }
-    chatMessages.value.push(newMessage)
-    scrollToBottom()
-    if (!wsConnected.value) initWebSocket().catch(() => {})
   } catch (error) {
     ElMessage.error('发送消息失败')
-    chatInputText.value = content
+    chatInputText.value = rawContent
   } finally {
     sendingMessage.value = false
   }
@@ -404,14 +463,17 @@ const refreshMessages = async () => {
   refreshingMessages.value = true
   try {
     const response = await getUnreceivedMessages()
-    const payload = (response.data as any).data
+    const payload = (response.data as any).data as Message[]
     if (payload && payload.length > 0) {
-      const existingIds = new Set(chatMessages.value.map(m => m.id))
-      const newMessages = payload.filter((m: Message) => !existingIds.has(m.id))
-      chatMessages.value.push(...newMessages)
-      chatMessages.value.sort((a, b) => new Date(a.createTime).getTime() - new Date(b.createTime).getTime())
+      // 每次刷新都以服务端返回为准，重建完整消息列表（避免因为本地去重导致“拉不到历史消息”）
+      const newMessages = payload
+        .filter((m: Message) => shouldDisplayMessage(m))
+        .map(enrichMessage)
+      chatMessages.value = newMessages.sort(
+        (a, b) => new Date(a.createTime).getTime() - new Date(b.createTime).getTime()
+      )
       scrollToBottom()
-      ElMessage.success(`刷新到 ${newMessages.length} 条新消息`)
+      ElMessage.success(`共加载 ${newMessages.length} 条消息`)
     } else {
       ElMessage.info('暂无新消息')
     }
@@ -432,14 +494,16 @@ const scrollToBottom = () => {
 
 const formatMessageTime = (time: string) => {
   const date = new Date(time)
-  const now = new Date()
-  const diff = now.getTime() - date.getTime()
-  const minutes = Math.floor(diff / 60000)
-  if (minutes < 1) return '刚刚'
-  if (minutes < 60) return `${minutes}分钟前`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}小时前`
-  return date.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' })
+  // 显示完整发送时间：YYYY/MM/DD HH:mm:ss
+  return date.toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false
+  })
 }
 
 const initWebSocket = async () => {
@@ -449,9 +513,12 @@ const initWebSocket = async () => {
     await wsClient.connect(userStore.user.id, token)
     wsConnected.value = true
     wsClient.on('message', (message: Message) => {
+      if (!shouldDisplayMessage(message)) {
+        return
+      }
       const existingIds = new Set(chatMessages.value.map(m => m.id))
       if (!existingIds.has(message.id)) {
-        chatMessages.value.push(message)
+        chatMessages.value.push(enrichMessage(message))
         chatMessages.value.sort((a, b) => new Date(a.createTime).getTime() - new Date(b.createTime).getTime())
         scrollToBottom()
       }
@@ -657,10 +724,11 @@ defineExpose({
   gap: 8px;
   margin-bottom: 16px;
   align-items: flex-start;
+  justify-content: flex-start;
 }
 
 .chat-message.is-own {
-  flex-direction: row-reverse;
+  justify-content: flex-end;
 }
 
 .message-content {
@@ -694,7 +762,7 @@ defineExpose({
 }
 
 .message-text {
-  background: #F5F5F5;
+  background: #E3F2FD; /* 默认其他人浅蓝色气泡 */
   padding: 8px 12px;
   border-radius: 12px;
   font-size: 14px;
@@ -703,10 +771,19 @@ defineExpose({
   word-break: break-word;
   display: inline-block;
   max-width: 100%;
+  .private-label {
+    display: inline-block;
+    padding: 0 6px;
+    margin-right: 6px;
+    border-radius: 999px;
+    font-size: 12px;
+    color: #fff;
+    background: linear-gradient(120deg, #D32F2F, #E57373);
+  }
 }
 
 .chat-message.is-own .message-text {
-  background: #FFEBEE;
+  background: #E8F5E9; /* 自己浅绿色气泡 */
   color: #212121;
 }
 

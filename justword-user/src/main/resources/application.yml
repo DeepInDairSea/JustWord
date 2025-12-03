@@ -13,7 +13,23 @@ spring:
   cloud:
     nacos:
       server-addr: 192.168.197.167:8848
-#      discovery:
+  rabbitmq:
+    port: 5672
+    host: 192.168.197.167
+    username: guest
+    password: guest
+    virtual-host: just-word
+    listener:
+      simple:
+        acknowledge-mode: auto
+        retry:
+          enabled: true
+          max-attempts: 3
+  data:
+    redis:
+      host: 192.168.197.167
+      port: 6379
+  #      discovery:
 #        server-addr: ${NACOS_SERVER_ADDR:192.168.197.167:8848}
 #        namespace: ${NACOS_NAMESPACE:public}
 #      config:

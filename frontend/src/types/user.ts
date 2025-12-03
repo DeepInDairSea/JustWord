@@ -7,5 +7,9 @@ export interface User {
   bio?: string
   createTime: string
   updateTime: string
+  // 是否已关注（仅在用户主页等接口返回）
+  isFollowing?: boolean
 }
+
+
 

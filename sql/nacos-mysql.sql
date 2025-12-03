@@ -9,3 +9,5 @@ USE `nacos_config`;
 -- 这里仅提供参考，实际使用时请从 Nacos 官方获取最新的 SQL 脚本
 -- https://github.com/alibaba/nacos/blob/master/distribution/conf/mysql-schema.sql
 
+
+

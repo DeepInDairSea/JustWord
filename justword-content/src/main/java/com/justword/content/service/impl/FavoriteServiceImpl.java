@@ -171,38 +171,49 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteMapper, UserContent
     
     @Override
     public IPage<Content> getFavoriteContents(Long userId, int page, int size, String keyword) {
-        // 先获取用户收藏的所有内容ID
+        // 构建收藏记录查询条件（按收藏时间倒序）
         LambdaQueryWrapper<UserContent> favoriteWrapper = new LambdaQueryWrapper<>();
         favoriteWrapper.eq(UserContent::getUserId, userId)
                        .orderByDesc(UserContent::getCreateTime);
-        List<UserContent> allFavorites = favoriteMapper.selectList(favoriteWrapper);
         
-        if (allFavorites.isEmpty()) {
-            return new Page<>(page, size, 0);
-        }
-        
-        List<Long> favoriteContentIds = allFavorites.stream()
-                .map(UserContent::getContentId)
-                .collect(Collectors.toList());
-        
-        // 如果有搜索关键词，使用 ES 搜索，限定在收藏的内容ID范围内
+        // 如果有搜索关键词，使用 ES 搜索
         if (StringUtils.hasText(keyword) && contentSearchService != null) {
             try {
+                // 先获取用户收藏的所有内容ID（用于 ES 搜索范围限制）
+                List<UserContent> allFavorites = favoriteMapper.selectList(favoriteWrapper);
+                if (allFavorites.isEmpty()) {
+                    return new Page<>(page, size, 0);
+                }
+                
+                List<Long> favoriteContentIds = allFavorites.stream()
+                        .map(UserContent::getContentId)
+                        .collect(Collectors.toList());
+                
                 // 在收藏的内容ID范围内搜索
                 ContentSearchService.SearchResult searchResult = contentSearchService.search(keyword, page, size, favoriteContentIds);
                 
                 Page<Content> resultPage = new Page<>(page, size, searchResult.getTotal());
                 resultPage.setRecords(searchResult.getContents());
                 
-                // 异步为本次返回的内容增加浏览量
+                // 批量更新浏览量（优化：使用批量更新而不是逐个发送消息）
                 if (searchResult.getContents() != null && !searchResult.getContents().isEmpty()) {
-                    searchResult.getContents().forEach(content ->
-                            rabbitTemplate.convertAndSend(
-                                    RabbitMqConstantsInterface.VIEW_FAVORITE_EXCHANGE_NAME,
-                                    RabbitMqConstantsInterface.VIEW_FAVORITE_ROUTING_KEY,
-                                    content.getId()
-                            )
-                    );
+                    List<Long> contentIds = searchResult.getContents().stream()
+                            .map(Content::getId)
+                            .collect(Collectors.toList());
+                    
+                    try {
+                        contentMapper.batchIncrementViewCount(contentIds);
+                    } catch (Exception e) {
+                        log.warn("批量更新浏览量失败，降级为单个更新: {}", e.getMessage());
+                        // 降级为单个更新
+                        searchResult.getContents().forEach(content ->
+                                rabbitTemplate.convertAndSend(
+                                        RabbitMqConstantsInterface.VIEW_FAVORITE_EXCHANGE_NAME,
+                                        RabbitMqConstantsInterface.VIEW_FAVORITE_ROUTING_KEY,
+                                        content.getId()
+                                )
+                        );
+                    }
                 }
                 
                 return resultPage;
@@ -213,6 +224,7 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteMapper, UserContent
         }
         
         // 没有关键词或 ES 搜索失败，使用数据库查询
+        // 先分页查询收藏记录（按收藏时间倒序）
         Page<UserContent> favoritePage = new Page<>(page, size);
         IPage<UserContent> favoriteResult = favoriteMapper.selectPage(favoritePage, favoriteWrapper);
 
@@ -220,26 +232,50 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteMapper, UserContent
             return new Page<>(page, size, 0);
         }
         
-        Page<Content> contentPage = new Page<>(page, size, favoriteResult.getTotal());
-        LambdaQueryWrapper<Content> contentWrapper = new LambdaQueryWrapper<>();
-        contentWrapper.in(Content::getId, 
-            favoriteResult.getRecords().stream()
+        // 获取分页后的内容ID列表（保持收藏时间的顺序）
+        List<Long> contentIds = favoriteResult.getRecords().stream()
                 .map(UserContent::getContentId)
-                .collect(Collectors.toList()))
-            .orderByDesc(Content::getCreateTime);
+                .collect(Collectors.toList());
         
-        IPage<Content> contentResult = contentMapper.selectPage(contentPage, contentWrapper);
-        contentResult.setTotal(favoriteResult.getTotal());
+        // 根据内容ID列表查询内容（注意：这里不再分页，因为ID列表已经是分页后的）
+        LambdaQueryWrapper<Content> contentWrapper = new LambdaQueryWrapper<>();
+        contentWrapper.in(Content::getId, contentIds);
         
-        // 异步为本次返回的内容增加浏览量
+        // 查询所有内容
+        List<Content> allContents = contentMapper.selectList(contentWrapper);
+        
+        // 按照 contentIds 的顺序排序（保持收藏时间的顺序）
+        Map<Long, Content> contentMap = allContents.stream()
+                .collect(Collectors.toMap(Content::getId, content -> content));
+        
+        List<Content> orderedContents = contentIds.stream()
+                .map(contentMap::get)
+                .filter(content -> content != null)
+                .collect(Collectors.toList());
+        
+        // 构建分页结果
+        Page<Content> contentResult = new Page<>(page, size, favoriteResult.getTotal());
+        contentResult.setRecords(orderedContents);
+        
+        // 批量更新浏览量（优化：使用批量更新而不是逐个发送消息）
         if (contentResult.getRecords() != null && !contentResult.getRecords().isEmpty()) {
-            contentResult.getRecords().forEach(content ->
-                    rabbitTemplate.convertAndSend(
-                            RabbitMqConstantsInterface.VIEW_FAVORITE_EXCHANGE_NAME,
-                            RabbitMqConstantsInterface.VIEW_FAVORITE_ROUTING_KEY,
-                            content.getId()
-                    )
-            );
+            List<Long> viewContentIds = contentResult.getRecords().stream()
+                    .map(Content::getId)
+                    .collect(Collectors.toList());
+            
+            try {
+                contentMapper.batchIncrementViewCount(viewContentIds);
+            } catch (Exception e) {
+                log.warn("批量更新浏览量失败，降级为单个更新: {}", e.getMessage());
+                // 降级为单个更新
+                contentResult.getRecords().forEach(content ->
+                        rabbitTemplate.convertAndSend(
+                                RabbitMqConstantsInterface.VIEW_FAVORITE_EXCHANGE_NAME,
+                                RabbitMqConstantsInterface.VIEW_FAVORITE_ROUTING_KEY,
+                                content.getId()
+                        )
+                );
+            }
         }
         
         return contentResult;

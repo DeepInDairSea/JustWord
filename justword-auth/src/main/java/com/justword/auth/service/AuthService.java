@@ -14,9 +14,6 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.context.request.RequestAttributes;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -33,6 +30,7 @@ public class AuthService {
     private final UserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
     private final StringRedisTemplate redisTemplate;
+    private final UserEventPublisher userEventPublisher;
     
     private static final String REFRESH_TOKEN_PREFIX = "refresh_token:";
     private static final long REFRESH_TOKEN_EXPIRE_DAYS = 7;
@@ -62,6 +60,16 @@ public class AuthService {
         user.setUpdateTime(java.time.LocalDateTime.now());
         
         userMapper.insert(user);
+        
+        // 发送用户创建事件到 MQ，异步同步到 Redis 缓存
+        userEventPublisher.publishUserCreated(
+                user.getId(),
+                user.getUsername(),
+                user.getNickname(),
+                user.getAvatar(),
+                user.getEmail(),
+                user.getBio()
+        );
         
         // 转换为 DTO
         UserDTO userDTO = new UserDTO();
@@ -107,8 +115,16 @@ public class AuthService {
         userDTO.setPassword(null); // 不返回密码
         result.put("user", userDTO);
 
-        //将userId放入 context中，方便其他微服务使用
-
+        // 发送用户更新事件到 MQ（登录时可能会触发缓存预热）
+        // 注意：这里主要是为了预热缓存，如果缓存已存在则不会重复写入
+        userEventPublisher.publishUserUpdated(
+                user.getId(),
+                user.getUsername(),
+                user.getNickname(),
+                user.getAvatar(),
+                user.getEmail(),
+                user.getBio()
+        );
 
         return result;
     }
@@ -157,4 +173,6 @@ public class AuthService {
         redisTemplate.delete(refreshTokenKey);
     }
 }
+
+
 

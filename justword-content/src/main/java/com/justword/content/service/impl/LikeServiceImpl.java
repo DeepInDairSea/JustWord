@@ -1,9 +1,9 @@
 package com.justword.content.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.github.pagehelper.PageHelper;
 import com.justword.common.exception.BusinessException;
 import com.justword.common.result.ResultCode;
 import com.justword.content.entity.Content;
@@ -176,41 +176,52 @@ public class LikeServiceImpl extends ServiceImpl<UserLikeMapper, UserLike> imple
     }
     
     @Override
-    public IPage<Content> getLikeContents(Long userId, int page, int size, String keyword) {
-        // 先获取用户点赞的所有内容ID
+    public Page<Content> getLikeContents(Long userId, int page, int size, String keyword) {
+        // 构建点赞记录查询条件（按点赞时间倒序）
         LambdaQueryWrapper<UserLike> likeWrapper = new LambdaQueryWrapper<>();
         likeWrapper.eq(UserLike::getUserId, userId)
                    .orderByDesc(UserLike::getCreateTime);
-        List<UserLike> allLikes = userLikeMapper.selectList(likeWrapper);
         
-        if (allLikes.isEmpty()) {
-            return new Page<>(page, size, 0);
-        }
-        
-        List<Long> likeContentIds = allLikes.stream()
-                .map(UserLike::getContentId)
-                .collect(Collectors.toList());
-        
-        // 如果有搜索关键词，使用 ES 搜索，限定在点赞的内容ID范围内
+        // 如果有搜索关键词，使用 ES 搜索
         if (StringUtils.hasText(keyword) && contentSearchService != null) {
             try {
+                // 先获取用户点赞的所有内容ID（用于 ES 搜索范围限制）
+                List<UserLike> allLikes = userLikeMapper.selectList(likeWrapper);
+                if (allLikes.isEmpty()) {
+                    return new Page<>(page, size, 0);
+                }
+                
+                List<Long> likeContentIds = allLikes.stream()
+                        .map(UserLike::getContentId)
+                        .collect(Collectors.toList());
+                
                 // 在点赞的内容ID范围内搜索
                 ContentSearchService.SearchResult searchResult = contentSearchService.search(keyword, page, size, likeContentIds);
                 
                 Page<Content> resultPage = new Page<>(page, size, searchResult.getTotal());
                 resultPage.setRecords(searchResult.getContents());
                 
-                // 异步为本次返回的内容增加浏览量
+                // 批量更新浏览量（优化：使用批量更新而不是逐个发送消息）
                 if (searchResult.getContents() != null && !searchResult.getContents().isEmpty()) {
-                    searchResult.getContents().forEach(content ->
-                            rabbitTemplate.convertAndSend(
-                                    RabbitMqConstantsInterface.VIEW_LIKE_EXCHANGE_NAME,
-                                    RabbitMqConstantsInterface.VIEW_LIKE_ROUTING_KEY,
-                                    content.getId()
-                            )
-                    );
+                    List<Long> contentIds = searchResult.getContents().stream()
+                            .map(Content::getId)
+                            .collect(Collectors.toList());
+                    
+                    try {
+                        contentMapper.batchIncrementViewCount(contentIds);
+                    } catch (Exception e) {
+                        log.warn("批量更新浏览量失败，降级为单个更新: {}", e.getMessage());
+                        // 降级为单个更新
+                        searchResult.getContents().forEach(content ->
+                                rabbitTemplate.convertAndSend(
+                                        RabbitMqConstantsInterface.VIEW_LIKE_EXCHANGE_NAME,
+                                        RabbitMqConstantsInterface.VIEW_LIKE_ROUTING_KEY,
+                                        content.getId()
+                                )
+                        );
+                    }
                 }
-                
+
                 return resultPage;
             } catch (Exception e) {
                 log.warn("Elasticsearch 搜索失败，降级为数据库查询，keyword=" + keyword + ", error=" + e.getMessage());
@@ -219,32 +230,60 @@ public class LikeServiceImpl extends ServiceImpl<UserLikeMapper, UserLike> imple
         }
         
         // 没有关键词或 ES 搜索失败，使用数据库查询
+        // 先分页查询点赞记录（按点赞时间倒序）
         Page<UserLike> likePage = new Page<>(page, size);
-        IPage<UserLike> likeResult = userLikeMapper.selectPage(likePage, likeWrapper);
+        Page<UserLike> likeResult = userLikeMapper.selectPage(likePage, likeWrapper);
 
         if (likeResult.getRecords().isEmpty()) {
             return new Page<>(page, size, 0);
         }
         
-        Page<Content> contentPage = new Page<>(page, size, likeResult.getTotal());
-        LambdaQueryWrapper<Content> contentWrapper = new LambdaQueryWrapper<>();
-        contentWrapper.in(Content::getId, 
-            likeResult.getRecords().stream()
+        // 获取分页后的内容ID列表（保持点赞时间的顺序）
+        List<Long> contentIds = likeResult.getRecords().stream()
                 .map(UserLike::getContentId)
-                .collect(Collectors.toList()))
-            .orderByDesc(Content::getCreateTime);
+                .collect(Collectors.toList());
         
-        IPage<Content> contentResult = contentMapper.selectPage(contentPage, contentWrapper);
-        contentResult.setTotal(likeResult.getTotal());
+        // 根据内容ID列表查询内容（注意：这里不再分页，因为ID列表已经是分页后的）
+        // 使用 FIELD() 函数保持 ID 列表的顺序（对应点赞时间的顺序）
+        LambdaQueryWrapper<Content> contentWrapper = new LambdaQueryWrapper<>();
+        contentWrapper.in(Content::getId, contentIds);
         
+        // 查询所有内容
+        List<Content> allContents = contentMapper.selectList(contentWrapper);
+        
+        // 按照 contentIds 的顺序排序（保持点赞时间的顺序）
+        Map<Long, Content> contentMap = allContents.stream()
+                .collect(Collectors.toMap(Content::getId, content -> content));
+        
+        List<Content> orderedContents = contentIds.stream()
+                .map(contentMap::get)
+                .filter(content -> content != null)
+                .collect(Collectors.toList());
+        
+        // 构建分页结果
+        Page<Content> contentResult = new Page<>(page, size, likeResult.getTotal());
+        contentResult.setRecords(orderedContents);
+        
+        // 批量更新浏览量（优化：使用批量更新而不是逐个发送消息）
         if (contentResult.getRecords() != null && !contentResult.getRecords().isEmpty()) {
-            contentResult.getRecords().forEach(content ->
-                    rabbitTemplate.convertAndSend(
-                            RabbitMqConstantsInterface.VIEW_LIKE_EXCHANGE_NAME,
-                            RabbitMqConstantsInterface.VIEW_LIKE_ROUTING_KEY,
-                            content.getId()
-                    )
-            );
+            List<Long> viewContentIds = contentResult.getRecords().stream()
+                    .map(Content::getId)
+                    .collect(Collectors.toList());
+            
+            // 使用批量更新方法，减少数据库操作
+            try {
+                contentMapper.batchIncrementViewCount(viewContentIds);
+            } catch (Exception e) {
+                log.warn("批量更新浏览量失败，降级为单个更新: {}", e.getMessage());
+                // 降级为单个更新
+                contentResult.getRecords().forEach(content ->
+                        rabbitTemplate.convertAndSend(
+                                RabbitMqConstantsInterface.VIEW_LIKE_EXCHANGE_NAME,
+                                RabbitMqConstantsInterface.VIEW_LIKE_ROUTING_KEY,
+                                content.getId()
+                        )
+                );
+            }
         }
         
         return contentResult;

@@ -43,12 +43,12 @@ spring:
   #   username: ${MYSQL_USERNAME:root}
   #   password: ${MYSQL_PASSWORD:123456}
   # Redis 配置已移至 Nacos 远程配置中心
-  # data:
-  #   redis:
-  #     host: ${REDIS_HOST:192.168.197.167}
-  #     port: ${REDIS_PORT:6379}
-  #     password: ${REDIS_PASSWORD:}
-  #     database: 0
+  data:
+    redis:
+      host: ${REDIS_HOST:192.168.197.167}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: 0
   rabbitmq:
     host: ${RABBITMQ_HOST:192.168.197.167}
     port: ${RABBITMQ_PORT:5672}

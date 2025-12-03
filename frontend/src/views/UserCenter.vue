@@ -243,29 +243,47 @@
               shadow="never"
             >
               <div class="content-header">
-                <div class="content-time">{{ formatTime(item.createTime) }}</div>
-                <el-button
-                  v-if="isFavoriteMode"
-                  type="danger"
-                  link
-                  size="small"
-                  @click="handleUnfavorite(item.id)"
-                  :loading="unfavoriteLoading[item.id]"
-                >
-                  <el-icon><StarFilled /></el-icon>
-                  取消收藏
-                </el-button>
-                <el-button
-                  v-if="isLikeMode"
-                  type="danger"
-                  link
-                  size="small"
-                  @click="handleUnlike(item.id)"
-                  :loading="unlikeLoading[item.id]"
-                >
-                  <el-icon><StarFilled /></el-icon>
-                  取消点赞
-                </el-button>
+                <div class="content-author">
+                  <el-avatar :src="getAuthorAvatar(item)" :size="44" />
+                  <div class="content-author-info">
+                    <div class="name-row">
+                      <span class="nickname">{{ getAuthorDisplayName(item) }}</span>
+                      <el-tag
+                        v-if="item.userId === userStore.user?.id"
+                        size="small"
+                        class="self-tag"
+                      >
+                        我
+                      </el-tag>
+                    </div>
+                    <span class="username">@{{ getAuthorUsername(item) }}</span>
+                  </div>
+                </div>
+                <div class="content-actions">
+                  <span class="content-time">{{ formatTime(item.createTime) }}</span>
+                  <el-button
+                    v-if="isFavoriteMode"
+                    type="danger"
+                    link
+                    size="small"
+                    @click="handleUnfavorite(item.id)"
+                    :loading="unfavoriteLoading[item.id]"
+                  >
+                    <el-icon><StarFilled /></el-icon>
+                    取消收藏
+                  </el-button>
+                  <el-button
+                    v-if="isLikeMode"
+                    type="danger"
+                    link
+                    size="small"
+                    @click="handleUnlike(item.id)"
+                    :loading="unlikeLoading[item.id]"
+                  >
+                    <el-icon><StarFilled /></el-icon>
+                    取消点赞
+                  </el-button>
+                </div>
               </div>
               <div class="content-text">
                 <span v-if="item.highlightedText" v-html="item.highlightedText"></span>
@@ -359,6 +377,7 @@ import { getUserContentList } from '@/api/content'
 import { getFavoriteContents, removeFavorite, addFavorite } from '@/api/favorite'
 import { getLikeContents, removeLike, addLike } from '@/api/like'
 import { batchGetContentStatus } from '@/api/contentStatus'
+import { globalUserBatchLoader } from '@/composables/useUserBatchLoader'
 import type { User } from '@/types/user'
 import type { Content } from '@/types/content'
 
@@ -384,6 +403,11 @@ const unlikeLoading = ref<Record<number, boolean>>({})
 const statistics = ref<UserStatistics | null>(null)
 const loadingStatistics = ref(false)
 const refreshingStatistics = ref(false)
+
+const DEFAULT_AVATAR = 'https://via.placeholder.com/100'
+const getAuthorAvatar = (item: Content) => item.avatar || DEFAULT_AVATAR
+const getAuthorDisplayName = (item: Content) => item.nickname || item.username || `用户${item.userId}`
+const getAuthorUsername = (item: Content) => item.username || `user_${item.userId}`
 
 // 收藏和点赞状态
 const favoriteStatus = ref<Record<number, boolean>>({})
@@ -451,10 +475,30 @@ const loadUser = async () => {
   }
   loadingUser.value = true
   try {
-    const response = await getUserById(viewedUserId.value)
-    const payload = (response.data as any)?.data ?? response.data
-    user.value = payload
-    isFollowing.value = !!payload?.isFollowing
+    // 先尝试从全局批量查询缓存获取
+    const cachedUser = globalUserBatchLoader.getUser(viewedUserId.value)
+    if (cachedUser) {
+      user.value = cachedUser
+      isFollowing.value = !!cachedUser.isFollowing
+      loadingUser.value = false
+      return
+    }
+    
+    // 缓存中没有，添加到批量查询队列
+    globalUserBatchLoader.addUsers([viewedUserId.value])
+    await globalUserBatchLoader.loadBatch() // 立即触发批量查询
+    
+    const loadedUser = globalUserBatchLoader.getUser(viewedUserId.value)
+    if (loadedUser) {
+      user.value = loadedUser
+      isFollowing.value = !!loadedUser.isFollowing
+    } else {
+      // 如果批量查询失败，回退到单独查询
+      const response = await getUserById(viewedUserId.value)
+      const payload = (response.data as any)?.data ?? response.data
+      user.value = payload
+      isFollowing.value = !!payload?.isFollowing
+    }
   } catch {
     ElMessage.error('加载用户信息失败')
   } finally {
@@ -918,15 +962,6 @@ watch(
 )
 
 // 监听内容列表变化，加载状态
-watch(
-  () => contents.value.length,
-  async () => {
-    if (contents.value.length > 0) {
-      await loadContentStatus()
-    }
-  }
-)
-
 const handleGlobalWheel = () => {
   triggerPaginationBounce()
 }
@@ -1346,9 +1381,35 @@ onBeforeUnmount(() => {
   .content-header {
     display: flex;
     justify-content: space-between;
-    align-items: center;
+    align-items: flex-start;
     margin-bottom: 12px;
     
+    .content-author {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex: 1;
+    }
+
+    .content-author-info {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+
+      .name-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+    }
+
+    .content-actions {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
     .content-time {
       font-size: 12px;
       color: #757575;

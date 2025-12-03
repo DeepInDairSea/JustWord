@@ -13,4 +13,14 @@ public interface IUserService extends IService<User> {
     UserProfileVO getUserProfile(Long userId);
     void followUser(Long targetUserId);
     void unfollowUser(Long targetUserId);
+
+    /**
+     * 批量获取用户档案信息（含是否已关注）
+     */
+    java.util.List<UserProfileVO> batchGetUserProfiles(java.util.List<Long> userIds, Long currentUserId);
+    
+    /**
+     * 批量获取用户基本信息（UserDTO）
+     */
+    java.util.List<UserDTO> batchGetUsers(java.util.List<Long> userIds);
 }

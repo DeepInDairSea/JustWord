@@ -22,3 +22,5 @@ netstat -an | findstr ":5672" >nul && echo [OK] RabbitMQ (5672) || echo [FAIL] R
 echo.
 pause
 
+
+

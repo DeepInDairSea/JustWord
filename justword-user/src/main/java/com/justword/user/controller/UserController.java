@@ -5,7 +5,6 @@ import com.justword.common.dto.UserDTO;
 import com.justword.common.result.Result;
 import com.justword.user.entity.vo.ContentVO;
 import com.justword.user.entity.vo.UserProfileVO;
-import com.justword.user.entity.vo.UserStatisticsVO;
 import com.justword.user.service.IUserContentService;
 import com.justword.user.service.IUserService;
 import com.justword.user.service.IUserStatisticsService;
@@ -13,6 +12,8 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 /**
  * 用户控制器
@@ -72,6 +73,20 @@ public class UserController {
         return Result.success();
     }
 
+    @Operation(summary = "批量获取用户档案信息（含是否已关注）")
+    @PostMapping("/batch-profiles")
+    public Result<List<UserProfileVO>> batchGetUserProfiles(
+            @RequestBody BatchUserIdsRequest request,
+            @RequestHeader(name = "user-id", required = false) Long currentUserId) {
+        return Result.success(userService.batchGetUserProfiles(request.getIds(), currentUserId));
+    }
+    
+    @Operation(summary = "批量获取用户基本信息（UserDTO）")
+    @PostMapping("/batch")
+    public Result<List<UserDTO>> batchGetUsers(@RequestBody BatchUserIdsRequest request) {
+        return Result.success(userService.batchGetUsers(request.getIds()));
+    }
+
     //    @GetMapping("/contents/{id}/")
     @GetMapping("/contents")
     public Result<PageInfo<ContentVO>> listUserContents(
@@ -81,17 +96,24 @@ public class UserController {
         return userContentService.listUserContents(id, page, size);
     }
 
-    @Operation(summary = "获取用户统计数据")
-    @GetMapping("/{id}/statistics")
-    public Result<UserStatisticsVO> getUserStatistics(@PathVariable(name = "id") Long id) {
-        return Result.success(userStatisticsService.getUserStatistics(id));
+    @lombok.Data
+    static class BatchUserIdsRequest {
+        private java.util.List<Long> ids;
     }
 
-    @Operation(summary = "刷新用户统计数据")
-    @PostMapping("/{id}/statistics/refresh")
-    public Result<UserStatisticsVO> refreshUserStatistics(@PathVariable(name = "id") Long id) {
-        return Result.success(userStatisticsService.refreshUserStatistics(id));
-    }
+//    @Operation(summary = "获取用户统计数据")
+//    @GetMapping("/{id}/statistics")
+//    public Result<UserStatisticsVO> getUserStatistics(@PathVariable(name = "id") Long id) {
+//        return Result.success(userStatisticsService.getUserStatistics(id));
+//    }
+
+//    @Operation(summary = "刷新用户统计数据")
+//    @PostMapping("/{id}/statistics/refresh")
+//    public Result<UserStatisticsVO> refreshUserStatistics(@PathVariable(name = "id") Long id) {
+//        return Result.success(userStatisticsService.refreshUserStatistics(id));
+//    }
 
 }
+
+
 

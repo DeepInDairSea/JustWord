@@ -3,6 +3,7 @@ package com.justword.message.controller;
 import com.justword.message.entity.Message;
 import com.justword.message.service.IMessageService;
 import com.justword.message.service.IUserConnectionService;
+import jakarta.websocket.server.ServerEndpoint;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -42,18 +43,27 @@ public class WebSocketController {
             // 保存消息到数据库
             Message message = messageService.sendMessage(senderId, receiverId, content, messageType);
             
-            // 检查接收者是否在线
-            if (userConnectionService.isUserOnline(receiverId)) {
-                // 如果在线，立即推送消息
-                // 推送到：/user/{receiverId}/queue/messages
-                messagingTemplate.convertAndSendToUser(
-                        receiverId.toString(),
-                        "/queue/messages",
-                        message
-                );
-                log.debug("实时推送消息: messageId={}, receiverId={}", message.getId(), receiverId);
+            // 根据消息的接收者ID决定推送策略：
+            // - receiverId == 0 或 null：大厅消息，所有在线用户都能看到（广播到 /topic/hall）
+            // - 否则：一对一消息，仅接收者在线时推送到其专属队列
+            Long effectiveReceiverId = message.getReceiverId();
+            if (effectiveReceiverId == null || effectiveReceiverId == 0L) {
+                // 大厅消息：广播
+                messagingTemplate.convertAndSend("/topic/hall", message);
+                log.debug("广播大厅消息: messageId={}", message.getId());
             } else {
-                log.debug("接收者离线，消息已保存: messageId={}, receiverId={}", message.getId(), receiverId);
+                // 检查接收者是否在线
+                if (userConnectionService.isUserOnline(effectiveReceiverId)) {
+                    // 如果在线，立即推送消息到：/user/{receiverId}/queue/messages
+                    messagingTemplate.convertAndSendToUser(
+                            effectiveReceiverId.toString(),
+                            "/queue/messages",
+                            message
+                    );
+                    log.debug("实时推送私信: messageId={}, receiverId={}", message.getId(), effectiveReceiverId);
+                } else {
+                    log.debug("接收者离线，消息已保存: messageId={}, receiverId={}", message.getId(), effectiveReceiverId);
+                }
             }
         } catch (Exception e) {
             log.error("发送消息失败", e);

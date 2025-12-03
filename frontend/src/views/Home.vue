@@ -7,7 +7,10 @@
           <div class="page-layout">
             <div class="left-panel-wrapper" @wheel="handlePanelWheel">
               <div :class="['left-panel', { 'panel-bounce': panelBounce }]">
-                <LeftPanel :hot-contents="hotContents" :active-authors="activeAuthors" />
+                <LeftPanel
+                  :hot-contents="hotContents"
+                  :active-authors="activeAuthors"
+                />
               </div>
             </div>
 
@@ -21,10 +24,15 @@
                 >
                   <div class="content-header">
                     <el-avatar :src="content.avatar" :size="40" />
-                    <div class="user-info">
-                      <div class="nickname">{{ content.nickname }}</div>
-                      <div class="time">{{ formatTime(content.createTime) }}</div>
-                    </div>
+                    <span class="nickname">
+                      {{ globalUserBatchLoader.getUser(content.userId!)?.nickname || content.nickname }}
+                    </span>
+                    <FollowBadge
+                      v-if="content.userId && userStore.user?.id !== content.userId"
+                      :user-id="content.userId"
+                      :profile="globalUserBatchLoader.getUser(content.userId!)"
+                    />
+                    <span class="time">{{ formatTime(content.createTime) }}</span>
                   </div>
                   <div class="content-text" @click="viewDetail(content.id)">
                     <span v-if="content.highlightedText" v-html="content.highlightedText"></span>
@@ -108,6 +116,8 @@ import type { Content } from '@/types/content'
 import Header from '@/components/Header.vue'
 import LeftPanel from '@/components/home/LeftPanel.vue'
 import RightPanel from '@/components/home/RightPanel.vue'
+import FollowBadge from '@/components/common/FollowBadge.vue'
+import { globalUserBatchLoader } from '@/composables/useUserBatchLoader'
 
 type ApiSuccess<T> = {
   code: number
@@ -142,7 +152,9 @@ const favoriteCounts = ref<Record<number, number>>({})
 const likeStatus = ref<Record<number, boolean>>({})
 
 const hotContents = ref<Content[]>([])
-const activeAuthors = ref<Array<{ avatar?: string; nickname: string; count: number; likes: number }>>([])
+const activeAuthors = ref<Array<{ userId?: number; avatar?: string; nickname: string; count: number; likes: number }>>(
+  []
+)
 
 let searchParams: Record<string, any> = {}
 
@@ -180,14 +192,34 @@ const loadHotContentsAndAuthors = async () => {
       hotContents.value = [...rawList]
         .sort((a: Content, b: Content) => (b.likeCount ?? 0) - (a.likeCount ?? 0))
         .slice(0, 4)
-      const map = new Map<string, { avatar?: string; nickname: string; count: number; likes: number }>()
-      for (const c of rawList) {
+
+      // 按 userId 聚合活跃作者，便于后续批量查询用户档案
+      const map = new Map<
+        number,
+        {
+          userId?: number
+          avatar?: string
+          nickname: string
+          count: number
+          likes: number
+        }
+      >()
+      for (const c of rawList as any[]) {
+        const uid = c.userId as number | undefined
+        if (!uid) continue
         const name = c.nickname || '匿名'
-        const item = map.get(name) || { avatar: (c as any).avatar, nickname: name, count: 0, likes: 0 }
-        item.count += 1
-        item.likes += c.likeCount ?? 0
-        item.avatar ||= (c as any).avatar
-        map.set(name, item)
+        const existing = map.get(uid) || {
+          userId: uid,
+          avatar: c.avatar as string | undefined,
+          nickname: name,
+          count: 0,
+          likes: 0
+        }
+        existing.count += 1
+        existing.likes += c.likeCount ?? 0
+        existing.avatar ||= c.avatar
+        existing.nickname = name
+        map.set(uid, existing)
       }
       activeAuthors.value = Array.from(map.values())
         .sort((a, b) => b.likes - a.likes || b.count - a.count)
@@ -230,6 +262,25 @@ const handleSearch = (params: Record<string, any>) => {
 
 const handleContentPosted = () => {
   loadContent()
+}
+
+// 批量加载首页涉及到的用户档案信息（昵称、头像、是否已关注）
+const loadUserProfilesForHome = () => {
+  const ids: number[] = []
+  ;(contentList.value as any[]).forEach((c) => {
+    if (c.userId) ids.push(c.userId)
+  })
+  ;(hotContents.value as any[]).forEach((c) => {
+    if (c.userId) ids.push(c.userId)
+  })
+  activeAuthors.value.forEach((a) => {
+    if (a.userId) ids.push(a.userId)
+  })
+
+  if (ids.length > 0) {
+    // 使用全局批量查询管理器，自动合并请求
+    globalUserBatchLoader.addUsers(ids)
+  }
 }
 
 const handleSizeChange = (size: number) => {
@@ -358,6 +409,7 @@ const toggleFavorite = async (contentId: number) => {
 onMounted(async () => {
   await loadContent()
   await loadHotContentsAndAuthors()
+  await loadUserProfilesForHome()
   if (userStore.isLoggedIn && !userStore.user) {
     userStore.fetchUserInfo()
   }
@@ -444,6 +496,27 @@ onBeforeUnmount(() => {
 
 .content-list .content-card {
   margin-bottom: 20px;
+}
+
+.content-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  
+  .nickname {
+    font-weight: 500;
+    color: #212121;
+    font-size: 15px;
+    flex-shrink: 0;
+  }
+  
+  .time {
+    margin-left: auto;
+    font-size: 12px;
+    color: #9E9E9E;
+    flex-shrink: 0;
+  }
 }
 
 .content-text {

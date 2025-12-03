@@ -41,3 +41,5 @@ INSERT INTO `user` (`username`, `password`, `nickname`, `avatar`, `bio`) VALUES
 ('admin', '$2a$10$N.zmdr9k7uOCQb376NoUnuTJ8iAt6Z5EHsM8lE9lBOsl7iwK8pJ1C', '管理员', 'https://via.placeholder.com/100', '这是管理员账号'),
 ('test', '$2a$10$N.zmdr9k7uOCQb376NoUnuTJ8iAt6Z5EHsM8lE9lBOsl7iwK8pJ1C', '测试用户', 'https://via.placeholder.com/100', '这是测试账号');
 
+
+
