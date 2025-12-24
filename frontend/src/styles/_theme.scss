@@ -1,0 +1,29 @@
+/* Dark theme：深蓝 + 白色文字 */
+:root {
+  /* primary brand blue */
+  --tw-primary: #2563eb;
+  --tw-primary-hover: #1d4ed8;
+
+  /* 背景：深蓝而不是纯黑，更偏“蓝白系” */
+  --tw-bg: #020617;
+  --tw-bg-elevated: #0b1120;
+  --tw-hover-bg: #111827;
+
+  --tw-text: #e5e7eb;
+  --tw-text-secondary: #9ca3af;
+  --tw-border: #1f2937;
+}
+
+/* Light theme：白底 + 深蓝 */
+[data-theme="light"] {
+  --tw-primary: #2563eb;
+  --tw-primary-hover: #1d4ed8;
+
+  --tw-bg: #f9fafb;
+  --tw-bg-elevated: #ffffff;
+  --tw-hover-bg: #e5edff;
+
+  --tw-text: #0f172a;
+  --tw-text-secondary: #6b7280;
+  --tw-border: #d1d5db;
+}
