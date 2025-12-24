@@ -2,6 +2,9 @@ package com.justword.auth.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.justword.auth.entity.User;
+import com.justword.auth.entity.AdminUser;
+import com.justword.auth.enums.LoginType;
+import com.justword.auth.mapper.AdminUserMapper;
 import com.justword.auth.mapper.UserMapper;
 import com.justword.common.dto.UserDTO;
 import com.justword.common.exception.BusinessException;
@@ -16,7 +19,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -28,6 +33,7 @@ import java.util.concurrent.TimeUnit;
 public class AuthService {
     
     private final UserMapper userMapper;
+    private final AdminUserMapper adminUserMapper;
     private final PasswordEncoder passwordEncoder;
     private final StringRedisTemplate redisTemplate;
     private final UserEventPublisher userEventPublisher;
@@ -80,12 +86,15 @@ public class AuthService {
     /**
      * 用户登录
      */
-    public Map<String, Object> login(String username, String password) {
-//        RequestAttributes requestAttributes = RequestContextHolder.getRequestAttributes();
-        // 获取当前请求上下文
-//        ServletRequestAttributes attributes = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
-        //将user-id取出，存入到
-        // 查询用户
+    public Map<String, Object> login(String username, String password, String loginType) {
+        LoginType type = LoginType.from(loginType);
+        return switch (type) {
+            case ADMIN -> loginAdmin(username, password);
+            case USER -> loginUser(username, password);
+        };
+    }
+
+    private Map<String, Object> loginUser(String username, String password) {
         LambdaQueryWrapper<User> queryWrapper = new LambdaQueryWrapper<>();
         queryWrapper.eq(User::getUsername, username);
         User user = userMapper.selectOne(queryWrapper);
@@ -93,30 +102,26 @@ public class AuthService {
         if (user == null || !passwordEncoder.matches(password, user.getPassword())) {
             throw new BusinessException(ResultCode.USERNAME_OR_PASSWORD_ERROR);
         }
-        
-        // 生成 Token
-        String accessToken = JwtUtil.generateAccessToken(user.getId(), user.getUsername());
-        String refreshToken = JwtUtil.generateRefreshToken(user.getId(), user.getUsername());
-        
-        // 存储刷新令牌到 Redis
-        String refreshTokenKey = REFRESH_TOKEN_PREFIX + user.getId();
-        redisTemplate.opsForValue().set(refreshTokenKey, refreshToken, 
+
+        String accessToken = JwtUtil.generateAccessToken(user.getId(), user.getUsername(), LoginType.USER.name());
+        String refreshToken = JwtUtil.generateRefreshToken(user.getId(), user.getUsername(), LoginType.USER.name());
+        Objects.requireNonNull(refreshToken, "refreshToken must not be null");
+
+        String refreshTokenKey = REFRESH_TOKEN_PREFIX + LoginType.USER.name().toLowerCase(Locale.ROOT) + ":" + user.getId();
+        redisTemplate.opsForValue().set(refreshTokenKey, refreshToken,
                 REFRESH_TOKEN_EXPIRE_DAYS, TimeUnit.DAYS);
-        
-        // 返回结果
+
         Map<String, Object> result = new HashMap<>();
         result.put("accessToken", accessToken);
         result.put("refreshToken", refreshToken);
         result.put("tokenType", "Bearer");
-        result.put("expiresIn", 7200); // 2小时
-        
+        result.put("expiresIn", 7200);
+
         UserDTO userDTO = new UserDTO();
         BeanUtils.copyProperties(user, userDTO);
-        userDTO.setPassword(null); // 不返回密码
+        userDTO.setPassword(null);
         result.put("user", userDTO);
 
-        // 发送用户更新事件到 MQ（登录时可能会触发缓存预热）
-        // 注意：这里主要是为了预热缓存，如果缓存已存在则不会重复写入
         userEventPublisher.publishUserUpdated(
                 user.getId(),
                 user.getUsername(),
@@ -125,6 +130,42 @@ public class AuthService {
                 user.getEmail(),
                 user.getBio()
         );
+
+        return result;
+    }
+
+    private Map<String, Object> loginAdmin(String username, String password) {
+        LambdaQueryWrapper<AdminUser> queryWrapper = new LambdaQueryWrapper<>();
+        queryWrapper.eq(AdminUser::getUsername, username);
+        AdminUser admin = adminUserMapper.selectOne(queryWrapper);
+
+        if (admin == null || admin.getStatus() != null && admin.getStatus() == 0 ||
+                !passwordEncoder.matches(password, admin.getPassword())) {
+            throw new BusinessException(ResultCode.USERNAME_OR_PASSWORD_ERROR);
+        }
+
+        String accessToken = JwtUtil.generateAccessToken(admin.getId(), admin.getUsername(), LoginType.ADMIN.name());
+        String refreshToken = JwtUtil.generateRefreshToken(admin.getId(), admin.getUsername(), LoginType.ADMIN.name());
+        Objects.requireNonNull(refreshToken, "refreshToken must not be null");
+
+        String refreshTokenKey = REFRESH_TOKEN_PREFIX + LoginType.ADMIN.name().toLowerCase(Locale.ROOT) + ":" + admin.getId();
+        redisTemplate.opsForValue().set(refreshTokenKey, refreshToken,
+                REFRESH_TOKEN_EXPIRE_DAYS, TimeUnit.DAYS);
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("accessToken", accessToken);
+        result.put("refreshToken", refreshToken);
+        result.put("tokenType", "Bearer");
+        result.put("expiresIn", 7200);
+
+        UserDTO adminDTO = new UserDTO();
+        adminDTO.setId(admin.getId());
+        adminDTO.setUsername(admin.getUsername());
+        adminDTO.setNickname(admin.getNickname());
+        adminDTO.setAvatar(admin.getAvatar());
+        adminDTO.setEmail(admin.getEmail());
+        adminDTO.setBio("ADMIN");
+        result.put("user", adminDTO);
 
         return result;
     }
@@ -140,13 +181,14 @@ public class AuthService {
         
         Long userId = JwtUtil.getUserId(refreshToken);
         String username = JwtUtil.getUsername(refreshToken);
+        LoginType type = LoginType.from(JwtUtil.getLoginType(refreshToken));
         
         if (userId == null || username == null) {
             throw new BusinessException(ResultCode.TOKEN_INVALID);
         }
         
         // 验证 Redis 中的刷新令牌
-        String refreshTokenKey = REFRESH_TOKEN_PREFIX + userId;
+        String refreshTokenKey = REFRESH_TOKEN_PREFIX + type.name().toLowerCase(Locale.ROOT) + ":" + userId;
         String storedRefreshToken = redisTemplate.opsForValue().get(refreshTokenKey);
         
         if (storedRefreshToken == null || !storedRefreshToken.equals(refreshToken)) {
@@ -154,7 +196,7 @@ public class AuthService {
         }
         
         // 生成新的访问令牌
-        String newAccessToken = JwtUtil.generateAccessToken(userId, username);
+        String newAccessToken = JwtUtil.generateAccessToken(userId, username, type.name());
         
         Map<String, Object> result = new HashMap<>();
         result.put("accessToken", newAccessToken);
@@ -168,9 +210,9 @@ public class AuthService {
      * 登出
      */
     public void logout(Long userId) {
-        // 删除刷新令牌
-        String refreshTokenKey = REFRESH_TOKEN_PREFIX + userId;
-        redisTemplate.delete(refreshTokenKey);
+        // 尝试删除两种类型的刷新令牌
+        redisTemplate.delete(REFRESH_TOKEN_PREFIX + LoginType.USER.name().toLowerCase(Locale.ROOT) + ":" + userId);
+        redisTemplate.delete(REFRESH_TOKEN_PREFIX + LoginType.ADMIN.name().toLowerCase(Locale.ROOT) + ":" + userId);
     }
 }
 

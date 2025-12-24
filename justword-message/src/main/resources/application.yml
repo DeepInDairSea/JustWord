@@ -49,6 +49,14 @@ spring:
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
       database: 0
+    mongodb:
+      uri: ${MONGODB_URI:mongodb://${MONGODB_HOST:192.168.197.167}:${MONGODB_PORT:27017}/justword}
+      # 或者分开配置
+      # host: ${MONGODB_HOST:localhost}
+      # port: ${MONGODB_PORT:27017}
+      # database: ${MONGODB_DATABASE:justword}
+      # username: ${MONGODB_USERNAME:}
+      # password: ${MONGODB_PASSWORD:}
   rabbitmq:
     host: ${RABBITMQ_HOST:192.168.197.167}
     port: ${RABBITMQ_PORT:5672}

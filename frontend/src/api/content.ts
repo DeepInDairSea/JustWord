@@ -46,10 +46,19 @@ export function getUserContentList(
   size: number = 10,
   filters?: ContentQueryParams
 ) {
-  return request.get<ContentListResponse>('/user/contents', {
-    params: { id: userId, page, size, ...(filters || {}) }
+  // 直接调用content-service，保持服务解耦
+  return request.get<ContentListResponse>(`/content/user-contents/${userId}`, {
+    params: { page, size, ...(filters || {}) }
   })
 }
+
+
+
+
+
+
+
+
 
 
 

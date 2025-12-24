@@ -46,12 +46,23 @@ request.interceptors.response.use(
   (response) => {
     const res = response.data
     
-    if (res.code === 200) {
+    // 如果响应数据没有code字段，直接返回（可能是直接返回数据的情况）
+    if (res === undefined || res === null || typeof res !== 'object') {
       return response
-    } else {
-      ElMessage.error(res.message || '请求失败')
-      return Promise.reject(new Error(res.message || '请求失败'))
     }
+    
+    // 如果有code字段，检查是否为成功
+    if (res.code !== undefined) {
+      if (res.code === 200 || res.code === 0) {
+        return response
+      } else {
+        ElMessage.error(res.message || '请求失败')
+        return Promise.reject(new Error(res.message || '请求失败'))
+      }
+    }
+    
+    // 没有code字段，直接返回（可能是直接返回数据的情况）
+    return response
   },
   async (error) => {
     if (error.response) {

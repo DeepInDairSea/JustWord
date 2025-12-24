@@ -139,7 +139,7 @@
       </div>
       <div 
         v-for="msg in displayedMessages" 
-        :key="msg.id" 
+        :key="`msg-${msg.id}-${msg.createTime}`" 
         class="chat-message"
         :class="{ 'is-own': msg.senderId === userStore.user?.id }"
       >
@@ -150,7 +150,7 @@
         />
         <div class="message-content">
           <div class="message-header sender-row">
-            <span class="sender-name">{{ msg.senderNickname || ('用户' + msg.senderId) }}</span>
+            <span class="sender-name">{{ getSenderName(msg) }}</span>
             <FollowBadge
               v-if="msg.senderId && userStore.user?.id !== msg.senderId"
               :user-id="msg.senderId"
@@ -158,8 +158,8 @@
             <span class="message-time">{{ formatMessageTime(msg.createTime) }}</span>
           </div>
           <div class="message-text">
-            <span v-if="msg.isPrivate" class="private-label">{{ msg.privateLabel || '私信' }}</span>
-            {{ msg.content }}
+            <span v-if="msg.mentionsMe" class="mention-badge">提到你</span>
+            <span v-html="highlightMentions(msg.content)"></span>
           </div>
         </div>
         <el-avatar 
@@ -171,16 +171,26 @@
     </div>
     <transition name="chat-input-slide">
       <div v-show="!isChatHallCollapsed" class="chat-input-area">
-        <el-input
-          v-model="chatInputText"
-          type="textarea"
-          :rows="2"
-          placeholder="输入消息..."
-          maxlength="200"
-          show-word-limit
-          @keyup.enter.ctrl="sendChatMessage"
-          @keyup.enter.exact.prevent="sendChatMessage"
-        />
+        <div class="chat-input-wrapper">
+          <div class="chat-input-highlight" v-html="highlightMentionsForInput(chatInputText)"></div>
+          <el-input
+            v-model="chatInputText"
+            type="textarea"
+            :rows="2"
+            placeholder="输入消息..."
+            maxlength="200"
+            show-word-limit
+            @input="handleChatInput"
+            @keyup.enter.ctrl="sendChatMessage"
+            @keyup.enter.exact.prevent="sendChatMessage"
+          />
+          <MentionSuggestions
+            :visible="mentionVisible"
+            :suggestions="mentionSuggestions"
+            :loading="mentionLoading"
+            @select="handleMentionSelect"
+          />
+        </div>
         <div class="chat-actions">
           <el-button 
             type="primary" 
@@ -200,7 +210,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, nextTick, defineExpose } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Search, Refresh, Plus } from '@element-plus/icons-vue'
@@ -210,6 +220,10 @@ import { getWebSocketClient } from '@/utils/websocket'
 import { getUnreceivedMessages, sendMessage as sendMessageApi } from '@/api/message'
 import type { Message } from '@/api/message'
 import FollowBadge from '@/components/common/FollowBadge.vue'
+import { globalUserBatchLoader } from '@/composables/useUserBatchLoader'
+import { searchUsers } from '@/api/user'
+import type { User } from '@/types/user'
+import MentionSuggestions from '@/components/home/MentionSuggestions.vue'
 
 const userStore = useUserStore()
 const router = useRouter()
@@ -344,6 +358,7 @@ const submitContent = async () => {
 interface ChatMessage extends Message {
   isPrivate?: boolean
   privateLabel?: string
+  mentionsMe?: boolean // 是否提到了当前用户
 }
 
 const chatMessages = ref<ChatMessage[]>([])
@@ -353,9 +368,14 @@ const refreshingMessages = ref(false)
 const wsConnected = ref(false)
 const chatMessagesRef = ref<HTMLElement>()
 const wsClient = getWebSocketClient()
+const mentionVisible = ref(false)
+const mentionSuggestions = ref<User[]>([])
+const mentionLoading = ref(false)
+let mentionFetchTimer: number | undefined
 
 // 折叠时显示的消息数量
 const COLLAPSED_MESSAGE_COUNT = 3
+const MAX_MESSAGE_COUNT = 100 // 最多保留 100 条消息
 
 // 计算只言大厅是否应该折叠（当搜索或发布展开时折叠）
 const isChatHallCollapsed = computed(() => {
@@ -372,33 +392,39 @@ const displayedMessages = computed(() => {
   return chatMessages.value
 })
 
-const parsePrivateMessage = (raw: string) => {
-  const trimmed = raw.trim()
-  const match = trimmed.match(/^@(\d+)[\s:：]*(.*)$/)
-  if (match) {
-    const receiverId = Number(match[1])
-    if (!Number.isNaN(receiverId)) {
-      const content = match[2]?.trim() || ''
-      return { receiverId, content }
-    }
+// 检测消息中是否 @ 了当前用户（用于提示"提到你"）
+const parseMentions = (content: string): number[] => {
+  const mentions: number[] = []
+  const myId = userStore.user?.id
+  if (!myId) return mentions
+  
+  // 匹配 @数字 的模式
+  const matches = content.match(/@(\d+)/g)
+  if (matches) {
+    matches.forEach(match => {
+      const userId = Number(match.substring(1))
+      if (!Number.isNaN(userId) && userId === myId) {
+        mentions.push(userId)
+      }
+    })
   }
-  return null
+  return mentions
 }
 
+// 大厅消息：只显示大厅消息（receiverId === 0 或 null），不显示私信
 const shouldDisplayMessage = (message: Message) => {
-  const isPrivate = !!message.receiverId && message.receiverId !== 0
-  if (!isPrivate) {
-    return true
-  }
-  return message.receiverId === userStore.user?.id
+  // 只显示大厅消息，私信不在大厅中显示
+  return !message.receiverId || message.receiverId === 0
 }
 
 const enrichMessage = (message: Message): ChatMessage => {
-  const isPrivate = !!message.receiverId && message.receiverId !== 0
+  // 大厅消息不再标记为私信
+  const mentions = parseMentions(message.content || '')
   return {
     ...message,
-    isPrivate,
-    privateLabel: isPrivate ? `@${message.senderNickname || '用户' + message.senderId}` : undefined
+    isPrivate: false, // 大厅中不显示私信
+    privateLabel: undefined,
+    mentionsMe: mentions.length > 0 // 标记是否提到了当前用户
   }
 }
 
@@ -409,47 +435,65 @@ const sendChatMessage = async () => {
   }
 
   sendingMessage.value = true
-  const rawContent = chatInputText.value.trim()
+  const content = chatInputText.value.trim()
   chatInputText.value = ''
+  mentionVisible.value = false
 
-  const privateInfo = parsePrivateMessage(rawContent)
-  const receiverId = privateInfo ? privateInfo.receiverId : 0
-  const content = privateInfo ? privateInfo.content : rawContent
-
-  if (!content) {
-    ElMessage.warning('请输入消息内容')
-    return
-  }
+  // 大厅消息：receiverId 固定为 0，@ 不作为私信处理
+  const receiverId = 0
 
   try {
-    let success = false
-
     if (wsConnected.value) {
-      // WebSocket 模式：优先通过 STOMP 发送，让后端广播/推送并回显，避免本地重复追加
-      success = wsClient.sendMessage(receiverId, content, 'text')
-    }
+      // WebSocket 模式：发送大厅消息
+      const success = wsClient.sendMessage(receiverId, content, 'text')
 
-    if (!success) {
-      // 如果 WS 不可用，则退回 REST 接口发送，并本地追加一条消息（离线模式）
+      if (success) {
+        // 大厅消息：立即在本地添加（乐观更新）
+        const tempMessage: Message = {
+          id: Date.now(), // 临时ID
+          senderId: userStore.user!.id,
+          senderNickname: userStore.user!.nickname || '我',
+          senderAvatar: userStore.user!.avatar,
+          receiverId: 0,
+          content: content,
+          messageType: 'text',
+          status: 'sent',
+          createTime: new Date().toISOString()
+        }
+        
+        chatMessages.value.push(enrichMessage(tempMessage))
+        
+        // 限制消息数量
+        if (chatMessages.value.length > MAX_MESSAGE_COUNT) {
+          chatMessages.value = chatMessages.value.slice(-MAX_MESSAGE_COUNT)
+        }
+        
+        scrollToBottom()
+      }
+    } else {
+      // 离线模式：使用 REST API
       const resp = await sendMessageApi({ receiverId, content, messageType: 'text' })
       const message = (resp.data as any).data as Message
-      if (receiverId === 0) {
-        chatMessages.value.push(enrichMessage({
-          ...message,
-          senderNickname: userStore.user.nickname || '我',
-          senderAvatar: userStore.user.avatar
-        }))
-        scrollToBottom()
-      } else {
-        ElMessage.success('私信已发送')
+      
+      chatMessages.value.push(enrichMessage({
+        ...message,
+        senderNickname: userStore.user?.nickname || '我',
+        senderAvatar: userStore.user?.avatar
+      }))
+      
+      // 限制消息数量
+      if (chatMessages.value.length > MAX_MESSAGE_COUNT) {
+        chatMessages.value = chatMessages.value.slice(-MAX_MESSAGE_COUNT)
       }
-      if (!wsConnected.value) initWebSocket().catch(() => {})
-    } else if (receiverId !== 0) {
-      ElMessage.success('私信已发送')
+      
+      scrollToBottom()
+      
+      // 尝试重连 WebSocket
+      initWebSocket().catch(() => {})
     }
   } catch (error) {
     ElMessage.error('发送消息失败')
-    chatInputText.value = rawContent
+    chatInputText.value = content
   } finally {
     sendingMessage.value = false
   }
@@ -465,15 +509,34 @@ const refreshMessages = async () => {
     const response = await getUnreceivedMessages()
     const payload = (response.data as any).data as Message[]
     if (payload && payload.length > 0) {
-      // 每次刷新都以服务端返回为准，重建完整消息列表（避免因为本地去重导致“拉不到历史消息”）
+      // 每次刷新都以服务端返回为准，重建完整消息列表（避免因为本地去重导致"拉不到历史消息"）
+      // 过滤掉无效消息：必须有 senderId 和 createTime
       const newMessages = payload
-        .filter((m: Message) => shouldDisplayMessage(m))
+        .filter((m: Message) => {
+          // 过滤无效消息：必须有发送者和创建时间
+          if (!m.senderId || !m.createTime) {
+            return false
+          }
+          return shouldDisplayMessage(m)
+        })
         .map(enrichMessage)
-      chatMessages.value = newMessages.sort(
+      // 限制消息数量，只保留最近 100 条
+      const limitedMessages = newMessages.length > MAX_MESSAGE_COUNT 
+        ? newMessages.slice(-MAX_MESSAGE_COUNT) 
+        : newMessages
+      
+      chatMessages.value = limitedMessages.sort(
         (a, b) => new Date(a.createTime).getTime() - new Date(b.createTime).getTime()
       )
+      
+      // 批量加载消息发送者的用户资料（包含关注状态）
+      const senderIds = [...new Set(chatMessages.value.map(m => m.senderId).filter(id => !!id))]
+      if (senderIds.length > 0) {
+        globalUserBatchLoader.addUsers(senderIds)
+      }
+      
       scrollToBottom()
-      ElMessage.success(`共加载 ${newMessages.length} 条消息`)
+      ElMessage.success(`共加载 ${limitedMessages.length} 条消息`)
     } else {
       ElMessage.info('暂无新消息')
     }
@@ -492,8 +555,27 @@ const scrollToBottom = () => {
   })
 }
 
-const formatMessageTime = (time: string) => {
+const getSenderName = (msg: ChatMessage) => {
+  // 优先使用消息自带的昵称
+  if (msg.senderNickname) return msg.senderNickname
+  
+  // 从批量加载的用户资料中获取
+  if (msg.senderId) {
+    const profile = globalUserBatchLoader.getUser(msg.senderId)
+    if (profile?.nickname) return profile.nickname
+  }
+  
+  // 兜底显示
+  return msg.senderId ? `用户${msg.senderId}` : '匿名用户'
+}
+
+const formatMessageTime = (time: string | undefined) => {
+  if (!time) return '时间未知'
+  
+  try {
   const date = new Date(time)
+    if (isNaN(date.getTime())) return '时间格式错误'
+    
   // 显示完整发送时间：YYYY/MM/DD HH:mm:ss
   return date.toLocaleString('zh-CN', {
     year: 'numeric',
@@ -504,6 +586,9 @@ const formatMessageTime = (time: string) => {
     second: '2-digit',
     hour12: false
   })
+  } catch (e) {
+    return '时间解析失败'
+  }
 }
 
 const initWebSocket = async () => {
@@ -513,14 +598,46 @@ const initWebSocket = async () => {
     await wsClient.connect(userStore.user.id, token)
     wsConnected.value = true
     wsClient.on('message', (message: Message) => {
-      if (!shouldDisplayMessage(message)) {
+      console.log('收到 WebSocket 消息:', message)
+      
+      // 过滤无效消息：必须有 senderId 和 createTime
+      if (!message.senderId || !message.createTime) {
+        console.log('消息无效，缺少必要字段，跳过')
         return
       }
-      const existingIds = new Set(chatMessages.value.map(m => m.id))
-      if (!existingIds.has(message.id)) {
+      
+      if (!shouldDisplayMessage(message)) {
+        console.log('消息被过滤，不显示')
+        return
+      }
+      
+      // 优化去重逻辑：使用 content + senderId + createTime 组合判断
+      // 因为临时ID（Date.now()）与后端返回的真实ID不同
+      const isDuplicate = chatMessages.value.some(m => 
+        m.senderId === message.senderId && 
+        m.content === message.content &&
+        Math.abs(new Date(m.createTime).getTime() - new Date(message.createTime).getTime()) < 1000 // 1秒内的相同消息视为重复
+      )
+      
+      if (!isDuplicate) {
+        console.log('添加新消息到列表，当前消息数:', chatMessages.value.length)
         chatMessages.value.push(enrichMessage(message))
+        
+        // 限制消息数量，只保留最近 100 条
+        if (chatMessages.value.length > MAX_MESSAGE_COUNT) {
+          chatMessages.value = chatMessages.value.slice(-MAX_MESSAGE_COUNT)
+        }
+        
         chatMessages.value.sort((a, b) => new Date(a.createTime).getTime() - new Date(b.createTime).getTime())
+        
+        // 批量加载新消息发送者的用户资料
+        if (message.senderId) {
+          globalUserBatchLoader.addUsers([message.senderId])
+        }
+        
         scrollToBottom()
+      } else {
+        console.log('消息重复，跳过。senderId:', message.senderId, 'content:', message.content)
       }
     })
     await refreshMessages()
@@ -530,31 +647,108 @@ const initWebSocket = async () => {
   }
 }
 
+const handleChatInput = (value: string) => {
+  // 匹配末尾 @ 或 @后跟字符（不含空格和第二个@）
+  const match = value?.match(/@([^\s@]{0,20})$/)
+  if (match) {
+    const keyword = match[1] || ''
+    scheduleMentionSearch(keyword)
+  } else {
+    hideMentionPanel()
+  }
+}
+
+const scheduleMentionSearch = (keyword: string) => {
+  if (mentionFetchTimer !== undefined) {
+    clearTimeout(mentionFetchTimer)
+  }
+  mentionFetchTimer = window.setTimeout(() => fetchMentionSuggestions(keyword), 180)
+}
+
+const calcMentionLimit = () => {
+  const width = window.innerWidth || 1200
+  const per = Math.max(6, Math.ceil(width / 160))
+  return Math.min(per * 2, 50)
+}
+
+const fetchMentionSuggestions = async (keyword: string) => {
+  const trimmed = keyword.trim()
+  mentionLoading.value = true
+  try {
+    const limit = calcMentionLimit()
+    const resp = await searchUsers(trimmed || undefined, limit)
+    const list = (resp.data as any).data || resp.data || []
+    mentionSuggestions.value = list
+    mentionVisible.value = list.length > 0
+  } catch (error) {
+    mentionSuggestions.value = []
+    mentionVisible.value = false
+  } finally {
+    mentionLoading.value = false
+  }
+}
+
+const hideMentionPanel = () => {
+  mentionVisible.value = false
+  mentionSuggestions.value = []
+}
+
+const handleMentionSelect = (user: User) => {
+  chatInputText.value = chatInputText.value.replace(/@([^\s@]{0,20})$/, `@${user.nickname} `)
+  hideMentionPanel()
+}
+
+const escapeHtml = (text: string) => {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+const highlightMentions = (content: string | undefined) => {
+  if (!content) return ''
+  const escaped = escapeHtml(content)
+  return escaped.replace(/@([A-Za-z0-9_\u4e00-\u9fa5-]+)/g, '<span class="mention-highlight">@$1</span>')
+}
+
+const highlightMentionsForInput = (content: string) => {
+  if (!content) return '&nbsp;'
+  const escaped = escapeHtml(content)
+  const withMentions = escaped.replace(/@([A-Za-z0-9_\u4e00-\u9fa5-]+)/g, '<span class="mention-highlight">@$1</span>')
+  return withMentions.replace(/\n/g, '<br/>')
+}
+
 onMounted(async () => {
   await initWebSocket()
-})
-
-onBeforeUnmount(() => {
-  wsClient.disconnect()
-  wsClient.off('message')
-  if (searchBlurTimer !== undefined) clearTimeout(searchBlurTimer)
-  if (composeBlurTimer !== undefined) clearTimeout(composeBlurTimer)
 })
 
 defineExpose({
   expandCompose
 })
+
+onBeforeUnmount(() => {
+  // 注意：不要调用 off，否则其他组件实例的监听器也会被移除
+  // wsClient.off('message')
+  if (searchBlurTimer !== undefined) clearTimeout(searchBlurTimer)
+  if (composeBlurTimer !== undefined) clearTimeout(composeBlurTimer)
+  // 只在最后一个使用 WebSocket 的组件卸载时才断开连接
+  // wsClient.disconnect()
+})
+
+
 </script>
 
 <style scoped lang="scss">
 .side-card {
   width: 100%;
   box-sizing: border-box;
-  background: #fff;
+  background: var(--tw-bg-elevated);
+  border: 1px solid var(--tw-border);
   padding: 20px;
   border-radius: 16px;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.1);
-  margin-bottom: 16px;
+  margin-bottom: 20px;
 
   &:last-child {
     margin-bottom: 0;
@@ -616,7 +810,7 @@ defineExpose({
     h3 {
       margin: 0;
       font-size: 18px;
-      color: #D32F2F;
+      color: var(--tw-primary); // 使用主题蓝色
       transition: font-size 0.3s ease;
     }
   }
@@ -631,9 +825,18 @@ defineExpose({
     }
   }
 
+  // 输入框文字颜色根据主题变化
+  :deep(.el-textarea__inner) {
+    color: var(--tw-text) !important; // 暗黑主题白字，明亮主题黑字
+  }
+  
+  :deep(.el-input__inner) {
+    color: var(--tw-text) !important; // 暗黑主题白字，明亮主题黑字
+  }
+
   .compose-tip {
     font-size: 14px;
-    color: #757575;
+    color: var(--tw-text-secondary); // 使用主题次要文字颜色
     margin-bottom: 16px;
   }
 
@@ -645,9 +848,14 @@ defineExpose({
 
   .publish-btn {
     flex: 1;
-    background-color: #D32F2F;
-    border-color: #D32F2F;
+    background-color: var(--tw-primary);
+    border-color: var(--tw-primary);
     color: #fff;
+    
+    &:hover {
+      background-color: var(--tw-primary-hover);
+      border-color: var(--tw-primary-hover);
+    }
   }
 }
 
@@ -674,18 +882,18 @@ defineExpose({
   h3 {
     margin: 0 0 8px 0;
     font-size: 18px;
-    color: #D32F2F;
+    color: var(--tw-primary); // 使用主题蓝色
   }
 
   p {
     margin: 0;
     font-size: 13px;
-    color: #9E9E9E;
+    color: var(--tw-text-secondary); // 使用主题次要文字颜色
   }
 
   .collapsed-hint {
     font-size: 12px;
-    color: #9E9E9E;
+    color: var(--tw-text-secondary); // 使用主题次要文字颜色
     font-style: italic;
   }
 
@@ -699,8 +907,12 @@ defineExpose({
 .chat-hall-panel .refresh-btn {
   border: none;
   background: transparent;
-  color: #D32F2F;
+  color: var(--tw-primary); // 使用主题蓝色
   padding: 4px;
+  
+  &:hover {
+    color: var(--tw-primary-hover);
+  }
 }
 
 .chat-messages {
@@ -708,8 +920,8 @@ defineExpose({
   overflow-y: auto;
   padding: 12px 0;
   margin-bottom: 12px;
-  border-top: 1px solid #F5F5F5;
-  border-bottom: 1px solid #F5F5F5;
+  border-top: 1px solid var(--tw-border); // 使用主题边框颜色
+  border-bottom: 1px solid var(--tw-border); // 使用主题边框颜色
   min-height: 0;
   transition: max-height 0.3s ease;
 
@@ -758,7 +970,7 @@ defineExpose({
 }
 
 .message-time {
-  color: #9E9E9E;
+  color: var(--tw-text-secondary); // 使用主题次要文字颜色
 }
 
 .message-text {
@@ -771,14 +983,16 @@ defineExpose({
   word-break: break-word;
   display: inline-block;
   max-width: 100%;
-  .private-label {
+  .mention-badge {
     display: inline-block;
-    padding: 0 6px;
+    padding: 2px 8px;
     margin-right: 6px;
     border-radius: 999px;
-    font-size: 12px;
+    font-size: 11px;
+    font-weight: 600;
     color: #fff;
-    background: linear-gradient(120deg, #D32F2F, #E57373);
+    background: linear-gradient(135deg, #2563eb, #1d4ed8);
+    vertical-align: middle;
   }
 }
 
@@ -793,6 +1007,40 @@ defineExpose({
   gap: 8px;
 }
 
+.chat-input-wrapper {
+  position: relative;
+}
+
+:deep(.mention-highlight) {
+  color: #1976d2 !important;
+  background: rgba(25, 118, 210, 0.12) !important;
+  padding: 0 4px;
+  border-radius: 6px;
+  font-weight: 600;
+  box-shadow: 0 0 0 1px rgba(25, 118, 210, 0.35);
+}
+
+.chat-input-highlight {
+  position: absolute;
+  inset: 0;
+  padding: 8px 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--tw-text); // 根据主题变化
+  pointer-events: none;
+  font-size: 14px;
+  line-height: 1.5;
+  z-index: 1;
+}
+
+:deep(.el-textarea__inner) {
+  position: relative;
+  background-color: transparent !important;
+  color: transparent !important;
+  caret-color: var(--tw-text) !important; // 根据主题变化
+  z-index: 2;
+}
+
 .chat-actions {
   display: flex;
   justify-content: flex-end;
@@ -802,7 +1050,7 @@ defineExpose({
 
 .connection-status {
   font-size: 12px;
-  color: #9E9E9E;
+  color: var(--tw-text-secondary); // 使用主题次要文字颜色
 }
 
 /* 聊天输入区域过渡动画 */

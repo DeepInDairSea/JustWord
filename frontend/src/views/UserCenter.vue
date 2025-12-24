@@ -28,14 +28,22 @@
                     <div class="username">@{{ user?.username }}</div>
                   </div>
                   <template v-if="!isSelf">
-                    <el-button
-                      :type="isFollowing ? 'default' : 'primary'"
-                      :loading="followLoading"
-                      class="follow-btn"
-                      @click="toggleFollow"
-                    >
-                      {{ isFollowing ? '已关注' : '关注' }}
-                    </el-button>
+                    <div class="action-row">
+                      <!-- 与全站统一的关注按钮风格 -->
+                      <FollowBadge
+                        :user-id="viewedUserId!"
+                        :profile="user || undefined"
+                      />
+                      <!-- 私信按钮：跳转到消息模块 -->
+                      <el-button
+                        class="pm-btn"
+                        size="small"
+                        type="primary"
+                        @click="goToPrivateMessages"
+                      >
+                        私信
+                      </el-button>
+                    </div>
                   </template>
                 </div>
                 <p class="bio">{{ user?.bio || '这位用户还没有简介~' }}</p>
@@ -233,8 +241,33 @@
             </div>
           </div>
 
+          <!-- 内容标签切换 -->
+          <div v-if="!isStatisticsMode && !isSelf" class="content-tabs-nav">
+            <el-button 
+              :type="!isUserFavoriteMode && !isUserLikeMode ? 'primary' : 'default'"
+              @click="router.push(`/user/${viewedUserId}`)"
+            >
+              发布内容
+            </el-button>
+            <el-button 
+              :type="isUserLikeMode ? 'primary' : 'default'"
+              @click="router.push(`/user/${viewedUserId}?mode=user-likes`)"
+            >
+              用户喜欢
+            </el-button>
+            <el-button 
+              :type="isUserFavoriteMode ? 'primary' : 'default'"
+              @click="router.push(`/user/${viewedUserId}?mode=user-favorites`)"
+            >
+              用户收藏
+            </el-button>
+          </div>
+
           <div class="content-list" v-loading="loadingContent">
-            <el-empty v-if="contents.length === 0 && !loadingContent" :description="isLikeMode ? '暂无点赞内容' : isFavoriteMode ? '暂无收藏内容' : '暂无发布内容'" />
+            <el-empty 
+              v-if="contents.length === 0 && !loadingContent" 
+              :description="getEmptyDescription()" 
+            />
 
             <el-card
               v-for="item in contents"
@@ -244,8 +277,16 @@
             >
               <div class="content-header">
                 <div class="content-author">
-                  <el-avatar :src="getAuthorAvatar(item)" :size="44" />
-                  <div class="content-author-info">
+                  <el-avatar 
+                    :src="getAuthorAvatar(item)" 
+                    :size="44" 
+                    class="author-avatar"
+                    @click.stop="goToAuthorProfile(item.userId)"
+                  />
+                  <div 
+                    class="content-author-info"
+                    @click.stop="goToAuthorProfile(item.userId)"
+                  >
                     <div class="name-row">
                       <span class="nickname">{{ getAuthorDisplayName(item) }}</span>
                       <el-tag
@@ -287,7 +328,7 @@
               </div>
               <div class="content-text">
                 <span v-if="item.highlightedText" v-html="item.highlightedText"></span>
-                <span v-else>{{ item.text }}</span>
+                <span v-else v-html="item.text"></span>
               </div>
               <div class="content-footer">
                 <span class="stat-item">
@@ -362,8 +403,9 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { ArrowLeft, View, Star, StarFilled, Search, Refresh, Document, UserFilled, User as UserIcon, ChatLineRound } from '@element-plus/icons-vue'
+import FollowBadge from '@/components/common/FollowBadge.vue'
 
 // 随机背景图片
 const backgroundImages = [
@@ -372,10 +414,10 @@ const backgroundImages = [
 ]
 const selectedBackground = ref(backgroundImages[Math.floor(Math.random() * backgroundImages.length)])
 import { useUserStore } from '@/stores/user'
-import { getUserById, followUser, unfollowUser, getUserStatistics, refreshUserStatistics, type UserStatistics } from '@/api/user'
+import { getUserById, getUserStatistics, refreshUserStatistics, type UserStatistics } from '@/api/user'
 import { getUserContentList } from '@/api/content'
-import { getFavoriteContents, removeFavorite, addFavorite } from '@/api/favorite'
-import { getLikeContents, removeLike, addLike } from '@/api/like'
+import { getFavoriteContents, getUserFavoriteContents, removeFavorite, addFavorite } from '@/api/favorite'
+import { getLikeContents, getUserLikeContents, removeLike, addLike } from '@/api/like'
 import { batchGetContentStatus } from '@/api/contentStatus'
 import { globalUserBatchLoader } from '@/composables/useUserBatchLoader'
 import type { User } from '@/types/user'
@@ -387,7 +429,7 @@ const userStore = useUserStore()
 
 const user = ref<User | null>(null)
 const loadingUser = ref(false)
-const followLoading = ref(false)
+// const followLoading = ref(false) // 关注加载状态由 FollowBadge 内部处理
 const loadingContent = ref(false)
 const contents = ref<Content[]>([])
 const currentPage = ref(1)
@@ -434,8 +476,22 @@ const viewedUserId = computed(() => {
   return viewedUserIdRef.value
 })
 const isSelf = computed(() => viewedUserId.value === userStore.user?.id)
-const isFavoriteMode = computed(() => route.query.mode === 'favorites' || route.path.includes('/favorites'))
-const isLikeMode = computed(() => route.query.mode === 'likes' || route.path.includes('/likes'))
+const isFavoriteMode = computed(() => {
+  // 查看自己的收藏
+  if (route.query.mode === 'favorites' || route.path.includes('/favorites')) {
+    return isSelf.value
+  }
+  return false
+})
+const isLikeMode = computed(() => {
+  // 查看自己的点赞
+  if (route.query.mode === 'likes' || route.path.includes('/likes')) {
+    return isSelf.value
+  }
+  return false
+})
+const isUserFavoriteMode = computed(() => route.query.mode === 'user-favorites')
+const isUserLikeMode = computed(() => route.query.mode === 'user-likes')
 const isStatisticsMode = computed(() => route.query.mode === 'statistics' || route.path.includes('/statistics'))
 
 const loadUser = async () => {
@@ -512,22 +568,14 @@ const loadContents = async () => {
     const filters = buildQueryParams()
     
     if (isFavoriteMode.value) {
-      // 加载收藏内容
+      // 加载自己的收藏内容
       const response = await getFavoriteContents(currentPage.value, pageSize.value, filters)
       const resData: any = (response as any)?.data ?? response
       const payload: any = resData?.data ?? resData
       
-      // 处理高亮文本：将 <mark> 标签替换为橘色高亮样式
       const rawList = payload?.list ?? payload?.records ?? []
-      contents.value = rawList.map((content: any) => {
-        if (content.text && content.text.includes('<mark>')) {
-          // 将 <mark> 标签替换为带橘色样式的 span
-          content.highlightedText = content.text
-            .replace(/<mark>/g, '<span class="highlight-keyword">')
-            .replace(/<\/mark>/g, '</span>')
-        }
-        return content
-      })
+      // ES 高亮使用 <mark> 标签，直接透传，不再替换为 span
+      contents.value = rawList
       total.value = payload?.total ?? 0
 
       // 批量加载点赞和收藏状态/数量
@@ -539,22 +587,13 @@ const loadContents = async () => {
         likeStatus.value = {}
       }
     } else if (isLikeMode.value) {
-      // 加载点赞内容
+      // 加载自己的点赞内容
       const response = await getLikeContents(currentPage.value, pageSize.value, filters)
       const resData: any = (response as any)?.data ?? response
       const payload: any = resData?.data ?? resData
       
-      // 处理高亮文本：将 <mark> 标签替换为橘色高亮样式
       const rawList = payload?.list ?? payload?.records ?? []
-      contents.value = rawList.map((content: any) => {
-        if (content.text && content.text.includes('<mark>')) {
-          // 将 <mark> 标签替换为带橘色样式的 span
-          content.highlightedText = content.text
-            .replace(/<mark>/g, '<span class="highlight-keyword">')
-            .replace(/<\/mark>/g, '</span>')
-        }
-        return content
-      })
+      contents.value = rawList
       total.value = payload?.total ?? 0
 
       // 批量加载点赞和收藏状态/数量
@@ -565,10 +604,45 @@ const loadContents = async () => {
         favoriteCounts.value = {}
         likeStatus.value = {}
       }
+    } else if (isUserFavoriteMode.value) {
+      // 加载指定用户的收藏内容
+      if (!viewedUserId.value) return
+      const response = await getUserFavoriteContents(viewedUserId.value, currentPage.value, pageSize.value, filters)
+      const resData: any = (response as any)?.data ?? response
+      const payload: any = resData?.data ?? resData
+      
+      const rawList = payload?.list ?? payload?.records ?? []
+      contents.value = rawList
+      total.value = payload?.total ?? 0
+
+      if (userStore.isLoggedIn && contents.value.length > 0) {
+        await loadContentStatus()
+      } else {
+        favoriteStatus.value = {}
+        favoriteCounts.value = {}
+        likeStatus.value = {}
+      }
+    } else if (isUserLikeMode.value) {
+      // 加载指定用户的点赞内容
+      if (!viewedUserId.value) return
+      const response = await getUserLikeContents(viewedUserId.value, currentPage.value, pageSize.value, filters)
+      const resData: any = (response as any)?.data ?? response
+      const payload: any = resData?.data ?? resData
+      
+      const rawList = payload?.list ?? payload?.records ?? []
+      contents.value = rawList
+      total.value = payload?.total ?? 0
+
+      if (userStore.isLoggedIn && contents.value.length > 0) {
+        await loadContentStatus()
+      } else {
+        favoriteStatus.value = {}
+        favoriteCounts.value = {}
+        likeStatus.value = {}
+      }
     } else {
       // 加载用户内容
       if (!viewedUserId.value) return
-      const filters = buildQueryParams()
 
       const response = await getUserContentList(
         viewedUserId.value,
@@ -653,36 +727,31 @@ const handleSizeChange = (size: number) => {
   loadContents()
 }
 
-const toggleFollow = async () => {
-  if (!userStore.isLoggedIn) {
-    ElMessageBox.confirm('登录后才能关注用户，是否前往登录？', '提示')
-      .then(() => router.push('/login'))
-      .catch(() => null)
-    return
-  }
-  if (isSelf.value || !viewedUserId.value) return
+// 关注逻辑现在由 FollowBadge 组件统一处理，这里的旧逻辑已不再使用
 
-  followLoading.value = true
-  try {
-    if (isFollowing.value) {
-      await unfollowUser(viewedUserId.value)
-      isFollowing.value = false
-      ElMessage.success('已取消关注')
-    } else {
-      await followUser(viewedUserId.value)
-      isFollowing.value = true
-      ElMessage.success('关注成功')
-    }
-  } catch {
-    ElMessage.error('操作失败，请稍后重试')
-  } finally {
-    followLoading.value = false
-  }
+const getEmptyDescription = () => {
+  if (isUserLikeMode.value) return '该用户还没有喜欢的内容'
+  if (isUserFavoriteMode.value) return '该用户还没有收藏的内容'
+  if (isLikeMode.value) return '暂无点赞内容'
+  if (isFavoriteMode.value) return '暂无收藏内容'
+  return '暂无发布内容'
 }
 
 const formatTime = (time: string) => {
   const date = new Date(time)
   return date.toLocaleString('zh-CN')
+}
+
+const goToAuthorProfile = (userId: number) => {
+  if (userId) {
+    router.push(`/user/${userId}`)
+  }
+}
+
+// 跳转到消息模块并选中当前用户的会话
+const goToPrivateMessages = () => {
+  if (!viewedUserId.value || isSelf.value) return
+  router.push({ name: 'Messages', query: { userId: viewedUserId.value } })
 }
 
 // 取消收藏
@@ -961,6 +1030,16 @@ watch(
   }
 )
 
+watch(
+  () => route.query.mode,
+  () => {
+    if (!isStatisticsMode.value && viewedUserId.value) {
+      currentPage.value = 1
+      loadContents()
+    }
+  }
+)
+
 // 监听内容列表变化，加载状态
 const handleGlobalWheel = () => {
   triggerPaginationBounce()
@@ -989,6 +1068,8 @@ onBeforeUnmount(() => {
 <style scoped lang="scss">
 .user-center {
   min-height: 100vh;
+  background: radial-gradient(circle at top, #1d4ed8 0, #020617 55%);
+  /* 背景固定，不随内容滚动；内容在其上滑动 */
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
@@ -1014,9 +1095,9 @@ onBeforeUnmount(() => {
 }
 
 .header {
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.92), rgba(255, 245, 245, 0.92));
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.9), rgba(30, 64, 175, 0.92));
   backdrop-filter: blur(14px);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.4);
+  border-bottom: 1px solid rgba(59, 130, 246, 0.35);
   position: sticky;
   top: 0;
   z-index: 5;
@@ -1042,22 +1123,22 @@ onBeforeUnmount(() => {
       margin: 0;
       font-size: 22px;
       font-weight: 600;
-      color: #212121;
+      color: #e5e7eb;
     }
   }
 
   .back-btn {
     font-size: 14px;
-    color: #d32f2f;
+    color: #e5e7eb;
     border-radius: 999px;
     padding: 6px 14px;
-    border: 1px solid #ffd4d4;
-    background: #fff;
-    box-shadow: 0 6px 18px rgba(211, 47, 47, 0.15);
+    border: 1px solid rgba(148, 163, 184, 0.6);
+    background: rgba(15, 23, 42, 0.9);
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.4);
 
     &:hover {
-      background: #fff5f5;
-      color: #b71c1c;
+      background: rgba(30, 64, 175, 0.95);
+      color: #f9fafb;
     }
   }
 }
@@ -1071,16 +1152,16 @@ onBeforeUnmount(() => {
 
 .profile-wrapper {
   width: min(1080px, 100%);
-  background: #fff;
+  background: rgba(15, 23, 42, 0.96);
   border-radius: 20px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 18px 50px rgba(15, 23, 42, 0.65);
   overflow: hidden;
   margin-bottom: 32px;
   position: relative;
 
   .cover {
     height: 200px;
-    background: linear-gradient(120deg, #ff8a80, #ff5252);
+    background: linear-gradient(120deg, #0ea5e9, #2563eb);
   }
 }
 
@@ -1108,8 +1189,8 @@ onBeforeUnmount(() => {
 }
 
 .avatar-border {
-  border: 6px solid #fff;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
+  border: 6px solid #020617;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.7);
 }
 
 .self-badge {
@@ -1134,11 +1215,11 @@ onBeforeUnmount(() => {
   .nickname {
     font-size: 28px;
     font-weight: 600;
-    color: #212121;
+    color: #f9fafb;
   }
 
   .username {
-    color: #9e9e9e;
+    color: #9ca3af;
     font-size: 14px;
     margin-top: 6px;
   }
@@ -1146,13 +1227,42 @@ onBeforeUnmount(() => {
 
 .bio {
   margin: 0;
-  color: #424242;
+  color: #cbd5f5;
   line-height: 1.8;
   font-size: 15px;
 }
 
 .follow-btn {
-  min-width: 120px;
+  min-width: 100px;
+  padding: 8px 16px;
+  font-size: 13px;
+  border-radius: 6px;
+  font-weight: 500;
+  transition: all 0.2s;
+  
+  &:not(.is-following) {
+    background: rgba(33, 150, 243, 0.1);
+    border: 1px solid rgba(33, 150, 243, 0.2);
+    color: rgba(33, 150, 243, 0.8);
+    
+    &:hover {
+      background: rgba(33, 150, 243, 0.15);
+      border-color: rgba(33, 150, 243, 0.3);
+      color: rgba(33, 150, 243, 0.9);
+    }
+  }
+  
+  &.is-following {
+    background: rgba(158, 158, 158, 0.1);
+    border: 1px solid rgba(158, 158, 158, 0.2);
+    color: rgba(97, 97, 97, 0.7);
+    
+    &:hover {
+      background: rgba(158, 158, 158, 0.15);
+      border-color: rgba(158, 158, 158, 0.3);
+      color: rgba(97, 97, 97, 0.85);
+    }
+  }
 }
 
 .edit-floating-btn {
@@ -1172,6 +1282,16 @@ onBeforeUnmount(() => {
   }
 }
 
+.action-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pm-btn {
+  border-radius: 999px;
+}
+
 .meta-grid {
   display: flex;
   gap: 12px;
@@ -1188,23 +1308,23 @@ onBeforeUnmount(() => {
 .meta-item {
   flex: 0 0 170px;
   max-width: 170px;
-  background: #fff5f5;
+  background: rgba(15, 23, 42, 0.9);
   border-radius: 16px;
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  border: 1px solid #fde2e2;
+  border: 1px solid rgba(96, 165, 250, 0.4);
 
   .label {
     font-size: 12px;
-    color: #d32f2f;
+    color: #93c5fd;
     letter-spacing: 1px;
   }
 
   .value {
     font-size: 13px;
-    color: #424242;
+    color: #e5e7eb;
     word-break: break-all;
   }
 }
@@ -1213,13 +1333,24 @@ onBeforeUnmount(() => {
   width: min(1080px, 100%);
 }
 
+.content-tabs-nav {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 20px;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.96);
+  border-radius: 16px;
+  box-shadow: 0 12px 36px rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+}
+
 .statistics-section {
-  background: #fff;
+  background: rgba(15, 23, 42, 0.96);
   border-radius: 20px;
   padding: 32px;
   margin-bottom: 24px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.08);
-  border: 1px solid rgba(224, 224, 224, 0.3);
+  box-shadow: 0 18px 50px rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(59, 130, 246, 0.4);
   
   .statistics-header {
     display: flex;
@@ -1231,7 +1362,7 @@ onBeforeUnmount(() => {
       margin: 0;
       font-size: 24px;
       font-weight: 600;
-      color: #212121;
+      color: #e5e7eb;
     }
   }
   
@@ -1241,7 +1372,7 @@ onBeforeUnmount(() => {
     gap: 24px;
     
     .stat-card {
-      background: linear-gradient(135deg, rgba(255, 255, 255, 0.9) 0%, rgba(255, 245, 245, 0.9) 100%);
+      background: radial-gradient(circle at top left, rgba(59, 130, 246, 0.25) 0%, rgba(15, 23, 42, 0.98) 55%);
       border-radius: 16px;
       padding: 24px;
       display: flex;
@@ -1275,14 +1406,14 @@ onBeforeUnmount(() => {
         .stat-value {
           font-size: 32px;
           font-weight: 700;
-          color: #212121;
+        color: #e5e7eb;
           line-height: 1.2;
           margin-bottom: 8px;
         }
         
         .stat-label {
           font-size: 14px;
-          color: #757575;
+          color: #9ca3af;
           font-weight: 500;
         }
       }
@@ -1291,12 +1422,12 @@ onBeforeUnmount(() => {
 }
 
 .search-filter-section {
-  background: #fff;
+  background: rgba(15, 23, 42, 0.96);
   border-radius: 16px;
   padding: 24px;
   margin-bottom: 24px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.05);
-  border: 2px solid #FCE4E4;
+  box-shadow: 0 12px 36px rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(59, 130, 246, 0.4);
 
   .search-box {
     margin-bottom: 20px;
@@ -1306,33 +1437,33 @@ onBeforeUnmount(() => {
 
       .el-input__wrapper {
         border-radius: 8px;
-        border: 1px solid #FAD4D4;
+        border: 1px solid rgba(59, 130, 246, 0.5);
         box-shadow: none;
 
         &:hover {
-          border-color: #EF9A9A;
+          border-color: rgba(59, 130, 246, 0.9);
         }
 
         &.is-focus {
-          border-color: #D32F2F;
-          box-shadow: 0 0 0 1px rgba(211, 47, 47, 0.08) inset;
+          border-color: #2563eb;
+          box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.3) inset;
         }
       }
 
       .el-input__prefix .el-icon {
-        color: #D32F2F;
+        color: #60a5fa;
       }
     }
 
     .confirm-btn {
-      background-color: #D32F2F;
-      border-color: #D32F2F;
+      background-color: #2563eb;
+      border-color: #2563eb;
       color: #fff;
 
       &:hover,
       &:focus {
-        background-color: #B71C1C;
-        border-color: #B71C1C;
+        background-color: #1d4ed8;
+        border-color: #1d4ed8;
       }
     }
   }
@@ -1346,17 +1477,17 @@ onBeforeUnmount(() => {
     :deep(.el-date-editor.el-input__wrapper),
     :deep(.el-date-editor .el-input__wrapper) {
       border-radius: 8px;
-      border: 1px solid #FAD4D4;
+      border: 1px solid rgba(59, 130, 246, 0.5);
       box-shadow: none;
 
       &:hover {
-        border-color: #EF9A9A;
+        border-color: rgba(59, 130, 246, 0.9);
       }
 
       &.is-focus,
       &.is-active {
-        border-color: #D32F2F;
-        box-shadow: 0 0 0 1px rgba(211, 47, 47, 0.08) inset;
+        border-color: #2563eb;
+        box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.3) inset;
       }
     }
 
@@ -1366,6 +1497,17 @@ onBeforeUnmount(() => {
       min-width: 150px;
     }
   }
+}
+
+.content-tabs-nav {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 20px;
+  padding: 16px;
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.05);
+  border: 2px solid #FCE4E4;
 }
 
 .content-list {
@@ -1389,6 +1531,27 @@ onBeforeUnmount(() => {
       align-items: center;
       gap: 12px;
       flex: 1;
+      
+      .author-avatar {
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: transform 0.2s;
+        
+        &:hover {
+          transform: scale(1.05);
+        }
+      }
+      
+      .content-author-info {
+        cursor: pointer;
+        min-width: 0;
+        
+        // 用户名保持黑/白，不使用强调色，hover 只做轻微透明度变化
+        .nickname:hover,
+        .username:hover {
+          opacity: 0.9;
+        }
+      }
     }
 
     .content-author-info {
@@ -1432,14 +1595,13 @@ onBeforeUnmount(() => {
     line-height: 1.8;
     white-space: pre-wrap;
     
-    // 高亮关键词样式（橘色）
-    :deep(.highlight-keyword) {
-      background: linear-gradient(135deg, rgba(255, 152, 0, 0.3) 0%, rgba(255, 193, 7, 0.25) 100%);
-      color: #FF6F00;
+    // ES 高亮 mark 标签样式（蓝白系）
+    :deep(mark) {
+      background: rgba(96, 165, 250, 0.18);
+      color: #1d4ed8;
       font-weight: 600;
-      padding: 2px 4px;
+      padding: 1px 3px;
       border-radius: 3px;
-      box-shadow: 0 1px 2px rgba(255, 152, 0, 0.2);
     }
   }
 

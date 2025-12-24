@@ -63,14 +63,18 @@ export class WebSocketClient {
         // const userDestination = `/user/${userId}/queue/messages`
         //正确写法：订阅 Spring 用户目的地时只写 /user/queue/...，服务会根据当前会话自动路由到该用户的 session。
         const userDestination = `/user/queue/messages`
-        client.subscribe(userDestination, (message: IMessage) => {
+        const userSubscription = client.subscribe(userDestination, (message: IMessage) => {
+          console.log('收到私信消息帧')
           this.handleMessageFrame(message)
         })
+        console.log('已订阅私信队列:', userSubscription)
 
         // 订阅大厅广播：/topic/hall
-        client.subscribe('/topic/hall', (message: IMessage) => {
+        const hallSubscription = client.subscribe('/topic/hall', (message: IMessage) => {
+          console.log('收到大厅广播消息帧')
           this.handleMessageFrame(message)
         })
+        console.log('已订阅大厅广播:', hallSubscription)
 
         // 通知后端：用户上线（对应 @MessageMapping(\"/user/online\")）
         try {
@@ -164,13 +168,17 @@ export class WebSocketClient {
    */
   private handleMessageFrame(frame: IMessage) {
     try {
+      console.log('收到 STOMP 帧:', frame.body)
       const body = frame.body ? JSON.parse(frame.body) : null
       const handler = this.messageHandlers.get('message')
       if (handler) {
+        console.log('调用消息处理器，消息内容:', body)
         handler(body)
+      } else {
+        console.warn('消息处理器未注册！')
       }
     } catch (error) {
-      console.error('解析 STOMP 消息失败:', error)
+      console.error('解析 STOMP 消息失败:', error, frame.body)
     }
   }
 

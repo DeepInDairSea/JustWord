@@ -1,204 +1,124 @@
 package com.justword.user.service.impl;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.justword.common.dto.UserDTO;
-import com.justword.common.exception.BusinessException;
-import com.justword.common.result.ResultCode;
 import com.justword.user.entity.User;
-import com.justword.user.entity.vo.UserProfileVO;
-import com.justword.user.mapper.UserFollowMapper;
 import com.justword.user.mapper.UserMapper;
 import com.justword.user.service.IUserService;
-import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanUtils;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
+/**
+ * 用户服务实现
+ */
 @Service
+@RequiredArgsConstructor
 public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IUserService {
-    @Autowired
-    private  UserMapper userMapper;
 
-    @Autowired
-    private UserFollowMapper followMapper;
-
-    @Autowired
-    private RedisTemplate<String, Object> redisTemplate;
-
-    private static final String USER_CACHE_KEY_PREFIX = "justword:user:";
-
-    /**
-     * 根据ID获取用户信息
-     */
+    private static final String USER_CACHE_KEY = "user:search:all";
+    private static final int DEFAULT_LIMIT = 10;
+    private static final int MAX_LIMIT = 50;
+    private final RedisTemplate<String, Object> redisTemplate;
+    
+    @Override
     public UserDTO getUserById(Long id) {
-        // 先从 Redis 缓存中获取
-        String cacheKey = USER_CACHE_KEY_PREFIX + id;
-        User user = (User) redisTemplate.opsForValue().get(cacheKey);
-        if (user == null) {
-            user = userMapper.selectById(id);
-            if (user == null) {
-                throw new BusinessException(ResultCode.USER_NOT_FOUND);
-            }
-            // 写入缓存，使用默认过期策略（可根据需要增加 TTL）
-            redisTemplate.opsForValue().set(cacheKey, user);
-        }
-
-        UserDTO userDTO = new UserDTO();
-        BeanUtils.copyProperties(user, userDTO);
-        return userDTO;
-    }
-
-    /**
-     * 根据用户名获取用户信息
-     */
-    public UserDTO getUserByUsername(String username) {
-        LambdaQueryWrapper<User> queryWrapper = new LambdaQueryWrapper<>();
-        queryWrapper.eq(User::getUsername, username);
-        User user = userMapper.selectOne(queryWrapper);
-
-        if (user == null) {
-            throw new BusinessException(ResultCode.USER_NOT_FOUND);
-        }
-
-        UserDTO userDTO = new UserDTO();
-        BeanUtils.copyProperties(user, userDTO);
-        return userDTO;
-    }
-
-    /**
-     * 更新用户信息
-     */
-    @Transactional(rollbackFor = Exception.class)
-    public UserDTO updateUser(Long userId, UserDTO userDTO) {
-        User user = userMapper.selectById(userId);
-        if (user == null) {
-            throw new BusinessException(ResultCode.USER_NOT_FOUND);
-        }
-
-        // 更新允许修改的字段
-        if (userDTO.getNickname() != null) {
-            user.setNickname(userDTO.getNickname());
-        }
-        if (userDTO.getAvatar() != null) {
-            user.setAvatar(userDTO.getAvatar());
-        }
-        if (userDTO.getEmail() != null) {
-            user.setEmail(userDTO.getEmail());
-        }
-        if (userDTO.getBio() != null) {
-            user.setBio(userDTO.getBio());
-        }
-        user.setUpdateTime(java.time.LocalDateTime.now());
-
-        userMapper.updateById(user);
-        // 更新缓存
-        String cacheKey = USER_CACHE_KEY_PREFIX + userId;
-        redisTemplate.opsForValue().set(cacheKey, user);
-
-        UserDTO result = new UserDTO();
-        BeanUtils.copyProperties(user, result);
-        return result;
-    }
-
-
-    @Override
-    public UserProfileVO getUserProfile(Long userId) {
-        String cacheKey = USER_CACHE_KEY_PREFIX + userId;
-        User entity = (User) redisTemplate.opsForValue().get(cacheKey);
-        if (entity == null) {
-            entity = userMapper.selectById(userId);
-            if (entity != null) {
-                redisTemplate.opsForValue().set(cacheKey, entity);
-            }
-        }
-        if (entity == null) {
-            throw new BusinessException("用户不存在");
-        }
-        ServletRequestAttributes requestAttributes = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
-        HttpServletRequest request = requestAttributes.getRequest();
-//        Long currentUserId = (Long)request.getAttribute("user-id");
-        String userIdStr = request.getHeader("user-id");
-        Long currentUserId = Long.parseLong(userIdStr);
-//        Long currentUserId = authContext.getCurrentUserId();
-        boolean isFollowing = currentUserId != null
-                && !currentUserId.equals(userId)
-                && followMapper.exists(currentUserId, userId);
-        return UserProfileVO.from(entity, isFollowing);
-    }
-
-    @Override
-    public void followUser(Long targetUserId) {
-        ServletRequestAttributes requestAttributes = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
-        HttpServletRequest request = requestAttributes.getRequest();
-//        Long currentUserId = (Long)request.getAttribute("user-id");
-        String userIdStr = request.getHeader("user-id");
-        Long currentUserId = Long.parseLong(userIdStr);
-//        Long currentUserId = authContext.getCurrentUserId();
-        if (currentUserId.equals(targetUserId)) {
-            throw new BusinessException("不能关注自己");
-        }
-        followMapper.follow(currentUserId, targetUserId);
-    }
-
-    @Override
-    public void unfollowUser(Long targetUserId) {
-//        Long currentUserId = authContext.getCurrentUserId();
-        ServletRequestAttributes requestAttributes = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
-        HttpServletRequest request = requestAttributes.getRequest();
-//        Long currentUserId = (Long)request.getAttribute("user-id");
-        String userIdStr = request.getHeader("user-id");
-        Long currentUserId = Long.parseLong(userIdStr);
-        followMapper.unfollow(currentUserId, targetUserId);
-    }
-
-    @Override
-    public List<UserProfileVO> batchGetUserProfiles(List<Long> userIds, Long currentUserId) {
-        if (userIds == null || userIds.isEmpty()) {
-            return new ArrayList<>();
-        }
-        List<User> users = userMapper.selectBatchIds(userIds);
-        List<UserProfileVO> result = new ArrayList<>(users.size());
-        for (User entity : users) {
-            if (entity == null) {
-                continue;
-            }
-            Long targetId = entity.getId();
-            boolean isFollowing = false;
-            if (currentUserId != null
-                    && !currentUserId.equals(targetId)) {
-                isFollowing = followMapper.exists(currentUserId, targetId);
-            }
-            result.add(UserProfileVO.from(entity, isFollowing));
-        }
-        return result;
+        User user = this.getById(id);
+        return convertToDTO(user);
     }
     
-    /**
-     * 批量获取用户基本信息（UserDTO）
-     */
-    public List<UserDTO> batchGetUsers(List<Long> userIds) {
-        if (userIds == null || userIds.isEmpty()) {
-            return new ArrayList<>();
-        }
-        List<User> users = userMapper.selectBatchIds(userIds);
-        List<UserDTO> result = new ArrayList<>(users.size());
-        for (User entity : users) {
-            if (entity == null) {
-                continue;
-            }
-            UserDTO userDTO = new UserDTO();
-            BeanUtils.copyProperties(entity, userDTO);
-            userDTO.setPassword(null); // 不返回密码
-            result.add(userDTO);
-        }
-        return result;
+    @Override
+    public List<UserDTO> getUsersByIds(List<Long> ids) {
+        List<User> users = this.listByIds(ids);
+        return users.stream().map(this::convertToDTO).collect(Collectors.toList());
     }
+    
+    @Override
+    public List<UserDTO> searchUsers(String keyword, Integer limit) {
+        String trimmed = keyword == null ? "" : keyword.trim();
+        int size = normalizeLimit(limit);
+        List<UserDTO> cached = getCachedUsers();
+        if (cached == null || cached.isEmpty()) {
+            cached = loadAllUsersToCache();
+        }
+        if (cached == null) {
+            cached = Collections.emptyList();
+        }
+
+        // 无关键词：返回随机推荐
+        if (trimmed.isEmpty()) {
+            return pickRandom(cached, size);
+        }
+
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        return cached.stream()
+                .filter(u -> matches(lower, u))
+                .limit(size)
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    public List<UserDTO> loadAllUsersToCache() {
+        List<User> users = this.list();
+        List<UserDTO> dtos = users == null ? Collections.emptyList()
+                : users.stream().map(this::convertToDTO).collect(Collectors.toList());
+        ValueOperations<String, Object> ops = redisTemplate.opsForValue();
+        List<UserDTO> cacheValue = Objects.requireNonNullElse(dtos, Collections.emptyList());
+        ops.set(USER_CACHE_KEY, new ArrayList<>(cacheValue));
+        return cacheValue;
+    }
+    
+    private UserDTO convertToDTO(User user) {
+        if (user == null) return null;
+        UserDTO dto = new UserDTO();
+        BeanUtils.copyProperties(user, dto);
+        return dto;
+    }
+    
+    @SuppressWarnings("unchecked")
+    private List<UserDTO> getCachedUsers() {
+        Object cached = redisTemplate.opsForValue().get(USER_CACHE_KEY);
+        if (cached instanceof List<?>) {
+            return (List<UserDTO>) cached;
+        }
+        return null;
+    }
+
+    private boolean matches(String lowerKeyword, UserDTO user) {
+        if (user == null) return false;
+        String username = user.getUsername() == null ? "" : user.getUsername().toLowerCase(Locale.ROOT);
+        String nickname = user.getNickname() == null ? "" : user.getNickname().toLowerCase(Locale.ROOT);
+        return username.contains(lowerKeyword) || nickname.contains(lowerKeyword);
+    }
+
+    private List<UserDTO> pickRandom(List<UserDTO> source, int limit) {
+        if (source == null || source.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<UserDTO> copy = new ArrayList<>(source);
+        Collections.shuffle(copy);
+        if (copy.size() > limit) {
+            return new ArrayList<>(copy.subList(0, limit));
+        }
+        return copy;
+    }
+
+    private int normalizeLimit(Integer limit) {
+        if (limit == null || limit <= 0) return DEFAULT_LIMIT;
+        return Math.min(limit, MAX_LIMIT);
+    }
+    
+    // 注意：用户相关内容（发布、收藏、点赞）应该直接由前端调用content-service
+    // 保持服务解耦：user-service只负责用户信息管理，content-service负责内容相关业务
+    
+    // ... 其他接口
 }

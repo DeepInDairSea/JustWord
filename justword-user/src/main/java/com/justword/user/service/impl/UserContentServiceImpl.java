@@ -21,13 +21,10 @@ public class UserContentServiceImpl implements IUserContentService {
 
     @Override
     public Result<PageInfo<ContentVO>> listUserContents(Long userId, Integer page, Integer size) {
-//        PageHelper.startPage(page, size);
-//        PageInfo<Object> objectPageInfo = new PageInfo<>();
-//        Page<ContentVO> voPage = new Page<>(page, size);
         //openfeign远程查询
         Result<Page<ContentDTO>> pageInfoResult;
         try {
-             pageInfoResult = contentFeign.selectByUserId(page, size);
+             pageInfoResult = contentFeign.selectByUserId(String.valueOf(userId), page, size);
         }catch (Exception e){
             throw e;
         }
@@ -36,19 +33,41 @@ public class UserContentServiceImpl implements IUserContentService {
         long total = pageInfoResult.getData().getTotal();
         if (total == 0) return null;
 
-//        BeanUtils.copyProperties(list, voPage);
-//        voPage.setCurrent(page);
-//        voPage.setSize(size);
-//        voPage.setTotal(list.size());
         ArrayList<ContentVO> contentsList = new ArrayList<>();
         for (ContentDTO content : contentsDto) {
             ContentVO contentVO = ContentVO.from(content);
             BeanUtils.copyProperties(content, contentVO);
             contentsList.add(contentVO);
         }
-        //
         PageInfo<ContentVO> pageInfo = new PageInfo<>(contentsList);
         pageInfo.setTotal(total);
         return Result.success(pageInfo);
+    }
+
+    @Override
+    public Result<Page<ContentDTO>> getUserContents(Long userId, Integer page, Integer size, String keyword) {
+        try {
+            return contentFeign.getUserContentListByUserId(userId, page, size, keyword);
+        } catch (Exception e) {
+            throw new RuntimeException("查询用户发布内容失败", e);
+        }
+    }
+
+    @Override
+    public Result<Page<ContentDTO>> getUserFavoriteContents(Long userId, Integer page, Integer size, String keyword) {
+        try {
+            return contentFeign.getUserFavoriteContents(userId, page, size, keyword);
+        } catch (Exception e) {
+            throw new RuntimeException("查询用户收藏内容失败", e);
+        }
+    }
+
+    @Override
+    public Result<Page<ContentDTO>> getUserLikeContents(Long userId, Integer page, Integer size, String keyword) {
+        try {
+            return contentFeign.getUserLikeContents(userId, page, size, keyword);
+        } catch (Exception e) {
+            throw new RuntimeException("查询用户点赞内容失败", e);
+        }
     }
 }

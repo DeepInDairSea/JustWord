@@ -159,6 +159,21 @@ public class ContentController {
     public Result<Long> countUserLikes(@PathVariable Long userId) {
         return Result.success(likeService.countUserLikes(userId));
     }
+
+    @Operation(summary = "根据用户ID分页查询用户发布的内容")
+    @GetMapping("/user-contents/{userId}")
+    public Result<Page<ContentDTO>> getUserContentListByUserId(
+            @PathVariable("userId") Long userId,
+            @RequestParam(name = "page", defaultValue = "1", required = false) int page,
+            @RequestParam(name = "size", defaultValue = "10", required = false) int size,
+            @RequestParam(name = "keyword", required = false) String keyword,
+            @RequestParam(name = "startDate", required = false) String startDate,
+            @RequestParam(name = "endDate", required = false) String endDate,
+            @RequestParam(name = "sortBy", required = false) String sortBy,
+            @RequestParam(name = "sortOrder", required = false) String sortOrder) {
+        Page<ContentDTO> dtoPage = contentServiceImpl.getUserContentList(userId, page, size, keyword);
+        return Result.success(dtoPage);
+    }
 }
 
 

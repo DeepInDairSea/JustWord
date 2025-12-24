@@ -3,24 +3,27 @@ package com.justword.user.service;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.justword.common.dto.UserDTO;
 import com.justword.user.entity.User;
-import com.justword.user.entity.vo.UserProfileVO;
 
+import java.util.List;
+
+/**
+ * 用户服务接口
+ */
 public interface IUserService extends IService<User> {
+    
     UserDTO getUserById(Long id);
-    UserDTO getUserByUsername(String username);
-    UserDTO updateUser(Long userId, UserDTO userDTO);
-
-    UserProfileVO getUserProfile(Long userId);
-    void followUser(Long targetUserId);
-    void unfollowUser(Long targetUserId);
-
-    /**
-     * 批量获取用户档案信息（含是否已关注）
-     */
-    java.util.List<UserProfileVO> batchGetUserProfiles(java.util.List<Long> userIds, Long currentUserId);
+    
+    List<UserDTO> getUsersByIds(List<Long> ids);
+    
+    List<UserDTO> searchUsers(String keyword, Integer limit);
     
     /**
-     * 批量获取用户基本信息（UserDTO）
+     * 加载全部用户到 Redis 缓存，并返回列表
      */
-    java.util.List<UserDTO> batchGetUsers(java.util.List<Long> userIds);
+    List<UserDTO> loadAllUsersToCache();
+    
+    // 注意：用户相关内容（发布、收藏、点赞）应该直接由前端调用content-service
+    // 保持服务解耦：user-service只负责用户信息管理，content-service负责内容相关业务
+    
+    // ... 其他接口
 }

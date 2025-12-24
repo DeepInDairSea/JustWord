@@ -8,8 +8,8 @@ export interface LoginResponse {
   user: any
 }
 
-export function login(username: string, password: string) {
-  return request.post<LoginResponse>('/auth/login', { username, password })
+export function login(username: string, password: string, loginType: 'USER' | 'ADMIN' = 'USER') {
+  return request.post<LoginResponse>('/auth/login', { username, password, loginType })
 }
 
 export function register(username: string, password: string, nickname?: string) {
@@ -23,6 +23,14 @@ export function refreshToken(refreshToken: string) {
 export function logout() {
   return request.post('/auth/logout')
 }
+
+
+
+
+
+
+
+
 
 
 

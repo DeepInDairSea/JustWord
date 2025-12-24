@@ -90,7 +90,8 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteMapper, UserContent
         // 获取内容信息，用于更新作者统计数据
         Content content = contentMapper.selectById(contentId);
         
-        favoriteMapper.deleteById(userContent.getId());
+        // 删除该用户对该内容的所有收藏记录，避免历史重复数据残留
+        favoriteMapper.delete(queryWrapper);
         
         // 通过 RabbitMQ 异步更新内容作者的统计数据（增量更新）
         if (content != null) {
@@ -290,8 +291,19 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteMapper, UserContent
         queryWrapper.eq(UserContent::getUserId, userId)
                     .in(UserContent::getContentId, contentIds);
         List<UserContent> favoritedRecords = favoriteMapper.selectList(queryWrapper);
-        return favoritedRecords.stream()
-                .collect(Collectors.toMap(UserContent::getContentId, favorite -> true));
+        // 可能存在重复的收藏记录（例如历史数据），此处我们只关心“是否收藏过”，
+        // 因此先初始化为 false，再将出现过的 contentId 标记为 true，避免 Collectors.toMap 重复 key 异常。
+        Map<Long, Boolean> result = new HashMap<>();
+        for (Long id : contentIds) {
+            result.put(id, false);
+        }
+        for (UserContent favorite : favoritedRecords) {
+            Long contentId = favorite.getContentId();
+            if (contentId != null) {
+                result.put(contentId, true);
+            }
+        }
+        return result;
     }
 
     @Override

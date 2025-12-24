@@ -116,10 +116,7 @@ const handleLogin = async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
-  background-attachment: fixed;
+  background: var(--tw-bg);
   position: relative;
   padding: 20px;
   
@@ -144,23 +141,23 @@ const handleLogin = async () => {
 .login-container {
   width: 100%;
   max-width: 400px;
-  background: #FFFFFF;
+  background: var(--tw-bg-elevated);
+  border: 1px solid var(--tw-border);
   padding: 48px;
-  border-radius: 12px;
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.06);
+  border-radius: 16px;
   
   .title {
     text-align: center;
     font-size: 36px;
     font-weight: 600;
-    color: #E53935;
+    color: var(--tw-primary);
     margin: 0 0 8px 0;
   }
   
   .subtitle {
     text-align: center;
     font-size: 14px;
-    color: #757575;
+    color: var(--tw-text-secondary);
     margin: 0 0 40px 0;
   }
   
@@ -174,7 +171,7 @@ const handleLogin = async () => {
     text-align: center;
     margin-top: 24px;
     font-size: 14px;
-    color: #757575;
+    color: var(--tw-text-secondary);
     
     .el-link {
       margin-left: 4px;

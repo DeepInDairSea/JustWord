@@ -21,11 +21,29 @@ export interface SendMessageRequest {
   messageType?: string
 }
 
+// 私信会话
+export interface Conversation {
+  id: number
+  userId: number
+  otherUserId: number
+  lastMessageId?: number
+  lastMessageContent?: string
+  lastMessageTime: string
+  unreadCount: number
+}
+
 /**
  * 发送消息（REST API）
  */
 export function sendMessage(data: SendMessageRequest) {
   return request.post<Message>('/message/send', data)
+}
+
+/**
+ * 发送私信（私信模块）
+ */
+export function sendPrivateMessage(data: SendMessageRequest) {
+  return request.post<Message>('/message/private/send', data)
 }
 
 /**
@@ -53,7 +71,14 @@ export function markMessagesAsRead(messageIds: number[]) {
  * 获取会话消息历史
  */
 export function getConversationMessages(otherUserId: number, limit: number = 50) {
-  return request.get<Message[]>(`/message/conversation?otherUserId=${otherUserId}&limit=${limit}`)
+  return request.get<Message[]>(`/message/private/history?otherUserId=${otherUserId}&limit=${limit}`)
+}
+
+/**
+ * 获取私信会话列表
+ */
+export function getPrivateConversations(limit: number = 20) {
+  return request.get<Conversation[]>(`/message/private/conversations?limit=${limit}`)
 }
 
 /**

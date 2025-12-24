@@ -62,3 +62,12 @@ export function getFavoriteContents(page: number = 1, size: number = 10, filters
   })
 }
 
+/**
+ * 获取指定用户收藏的内容列表（直接调用content-service）
+ */
+export function getUserFavoriteContents(userId: number, page: number = 1, size: number = 10, filters?: ContentQueryParams) {
+  return request.get<ContentListResponse>(`/favorite/user-contents/${userId}`, {
+    params: { page, size, ...(filters || {}) }
+  })
+}
+

@@ -15,13 +15,24 @@ for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
   app.component(key, component)
 }
 
-app.use(createPinia())
+const pinia = createPinia()
+app.use(pinia)
+
+// 初始化主题（在 Pinia 挂载后立即初始化）
+import { useThemeStore } from './stores/theme'
+useThemeStore()
+
 app.use(router)
 app.use(ElementPlus, {
   locale: zhCn
 })
 
 app.mount('#app')
+
+
+
+
+
 
 
 

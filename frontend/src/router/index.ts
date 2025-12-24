@@ -10,6 +10,29 @@ const router = createRouter({
       component: () => import('@/views/Home.vue')
     },
     {
+      path: '/explore',
+      name: 'Explore',
+      component: () => import('@/views/Explore.vue')
+    },
+    {
+      path: '/messages',
+      name: 'Messages',
+      component: () => import('@/views/Messages.vue'),
+      meta: { requiresAuth: true }
+    },
+    {
+      path: '/profile',
+      name: 'Profile',
+      component: () => import('@/views/Profile.vue'),
+      meta: { requiresAuth: true }
+    },
+    {
+      path: '/settings',
+      name: 'Settings',
+      component: () => import('@/views/Settings.vue'),
+      meta: { requiresAuth: true }
+    },
+    {
       path: '/login',
       name: 'Login',
       component: () => import('@/views/Login.vue'),
@@ -28,15 +51,14 @@ const router = createRouter({
       meta: { requiresAuth: true }
     },
     {
-      path: '/profile',
-      name: 'Profile',
-      component: () => import('@/views/Profile.vue'),
-      meta: { requiresAuth: true }
-    },
-    {
       path: '/user/:id',
       name: 'UserCenter',
       component: () => import('@/views/UserCenter.vue')
+    },
+    {
+      path: '/content/:id',
+      name: 'ContentDetail',
+      component: () => import('@/views/Home.vue')
     }
   ]
 })
@@ -55,4 +77,3 @@ router.beforeEach((to, _from, next) => {
 })
 
 export default router
-

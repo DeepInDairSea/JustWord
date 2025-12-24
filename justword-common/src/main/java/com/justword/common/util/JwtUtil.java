@@ -8,7 +8,6 @@ import lombok.extern.slf4j.Slf4j;
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
-import java.util.Map;
 
 /**
  * JWT 工具类
@@ -28,30 +27,42 @@ public class JwtUtil {
      * 生成访问令牌
      */
     public static String generateAccessToken(Long userId, String username) {
-        return generateToken(userId, username, ACCESS_TOKEN_EXPIRE);
+        return generateToken(userId, username, null, ACCESS_TOKEN_EXPIRE);
+    }
+
+    public static String generateAccessToken(Long userId, String username, String loginType) {
+        return generateToken(userId, username, loginType, ACCESS_TOKEN_EXPIRE);
     }
     
     /**
      * 生成刷新令牌
      */
     public static String generateRefreshToken(Long userId, String username) {
-        return generateToken(userId, username, REFRESH_TOKEN_EXPIRE);
+        return generateToken(userId, username, null, REFRESH_TOKEN_EXPIRE);
+    }
+
+    public static String generateRefreshToken(Long userId, String username, String loginType) {
+        return generateToken(userId, username, loginType, REFRESH_TOKEN_EXPIRE);
     }
     
     /**
      * 生成令牌
      */
-    private static String generateToken(Long userId, String username, long expire) {
+    private static String generateToken(Long userId, String username, String loginType, long expire) {
         Date now = new Date();
         Date expireDate = new Date(now.getTime() + expire);
         
-        return Jwts.builder()
+        var builder = Jwts.builder()
                 .subject(String.valueOf(userId))
                 .claim("username", username)
                 .issuedAt(now)
-                .expiration(expireDate)
-                .signWith(getSecretKey())
-                .compact();
+                .expiration(expireDate);
+
+        if (loginType != null) {
+            builder.claim("loginType", loginType);
+        }
+
+        return builder.signWith(getSecretKey()).compact();
     }
     
     /**
@@ -91,6 +102,14 @@ public class JwtUtil {
         }
         return claims.get("username", String.class);
     }
+
+    public static String getLoginType(String token) {
+        Claims claims = parseToken(token);
+        if (claims == null) {
+            return null;
+        }
+        return claims.get("loginType", String.class);
+    }
     
     /**
      * 验证令牌是否过期
@@ -103,6 +122,14 @@ public class JwtUtil {
         return claims.getExpiration().before(new Date());
     }
 }
+
+
+
+
+
+
+
+
 
 
 

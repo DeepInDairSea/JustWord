@@ -32,6 +32,16 @@ public class Message {
     private Long senderId;
     
     /**
+     * 发送者昵称（冗余字段，用于快速展示）
+     */
+    private String senderNickname;
+    
+    /**
+     * 发送者头像（冗余字段，用于快速展示）
+     */
+    private String senderAvatar;
+    
+    /**
      * 接收者ID
      */
     private Long receiverId;

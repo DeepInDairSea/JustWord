@@ -49,6 +49,21 @@ services:
       - justword-network
     command: redis-server --appendonly yes
 
+  # MongoDB 消息存储
+  mongodb:
+    image: mongo:7.0
+    container_name: mongodb
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: root
+      MONGO_INITDB_DATABASE: justword
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb-data:/data/db
+    networks:
+      - justword-network
+
   # RabbitMQ 消息队列
   rabbitmq:
     image: rabbitmq:3-management-alpine
@@ -170,10 +185,16 @@ volumes:
   mysql-data:
   redis-data:
   rabbitmq-data:
+  mongodb-data:
 
 networks:
   justword-network:
     driver: bridge
+
+
+
+
+
 
 
 

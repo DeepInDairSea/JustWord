@@ -44,3 +44,12 @@ export function getLikeContents(page: number = 1, size: number = 10, filters?: C
   })
 }
 
+/**
+ * 获取指定用户点赞的内容列表（直接调用content-service）
+ */
+export function getUserLikeContents(userId: number, page: number = 1, size: number = 10, filters?: ContentQueryParams) {
+  return request.get<ContentListResponse>(`/like/user-contents/${userId}`, {
+    params: { page, size, ...(filters || {}) }
+  })
+}
+

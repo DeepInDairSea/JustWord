@@ -31,12 +31,13 @@ public class AuthController {
         ));
     }
     
-    @Operation(summary = "用户登录")
+    @Operation(summary = "用户/管理员登录，loginType 可选：USER / ADMIN")
     @PostMapping("/login")
     public Result<?> login(@RequestBody @Validated LoginRequest request) {
         return Result.success(authService.login(
                 request.getUsername(),
-                request.getPassword()
+                request.getPassword(),
+                request.getLoginType()
         ));
     }
     
@@ -71,6 +72,9 @@ public class AuthController {
         
         @NotBlank(message = "密码不能为空")
         private String password;
+
+        // 可选：USER / ADMIN，默认 USER
+        private String loginType;
     }
     
     @Data
@@ -79,6 +83,14 @@ public class AuthController {
         private String refreshToken;
     }
 }
+
+
+
+
+
+
+
+
 
 
 

@@ -46,5 +46,17 @@ export function refreshUserStatistics(userId: number) {
   return request.post<UserStatistics>(`/user/${userId}/statistics/refresh`)
 }
 
+export function searchUsers(keyword?: string, limit?: number) {
+  const trimmed = keyword?.trim()
+  const params: Record<string, any> = {}
+  if (trimmed) {
+    params.keyword = trimmed
+  }
+  if (limit && limit > 0) {
+    params.limit = limit
+  }
+  return request.get<User[]>('/user/search', { params })
+}
+
 
 

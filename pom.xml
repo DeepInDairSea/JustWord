@@ -20,6 +20,7 @@
         <module>justword-content</module>
         <module>justword-feign</module>
         <module>justword-message</module>
+        <module>justword-system</module>
     </modules>
 
     <properties>

@@ -1,78 +1,23 @@
 <template>
   <div class="home" :style="{ backgroundImage: `url(${selectedBackground})` }">
-    <Header @create="handleCreateClick" />
     <el-container>
       <el-main class="main-content">
         <div class="page-container">
           <div class="page-layout">
-            <div class="left-panel-wrapper" @wheel="handlePanelWheel">
-              <div :class="['left-panel', { 'panel-bounce': panelBounce }]">
-                <LeftPanel
-                  :hot-contents="hotContents"
-                  :active-authors="activeAuthors"
-                />
-              </div>
-            </div>
-
-            <div class="content-column" @wheel="handleContentWheel">
+            <div class="content-column" @wheel="handleContentWheel" @scroll="handleScroll" ref="contentColumnRef">
               <div class="content-list">
-                <el-card
-                  v-for="content in contentList"
-                  :key="content.id"
-                  class="content-card"
-                  shadow="hover"
-                >
-                  <div class="content-header">
-                    <el-avatar :src="content.avatar" :size="40" />
-                    <span class="nickname">
-                      {{ globalUserBatchLoader.getUser(content.userId!)?.nickname || content.nickname }}
-                    </span>
-                    <FollowBadge
-                      v-if="content.userId && userStore.user?.id !== content.userId"
-                      :user-id="content.userId"
-                      :profile="globalUserBatchLoader.getUser(content.userId!)"
-                    />
-                    <span class="time">{{ formatTime(content.createTime) }}</span>
-                  </div>
-                  <div class="content-text" @click="viewDetail(content.id)">
-                    <span v-if="content.highlightedText" v-html="content.highlightedText"></span>
-                    <span v-else>{{ content.text }}</span>
-                  </div>
-                  <div class="content-footer">
-                    <span class="stat-item">
-                      <el-icon><View /></el-icon>
-                      {{ content.viewCount }}
-                    </span>
-                    <span
-                      v-if="userStore.isLoggedIn"
-                      class="stat-item like-item"
-                      :class="{ 'is-liked': likeStatus[content.id] }"
-                      @click.stop="toggleLike(content.id)"
-                    >
-                      <el-icon>
-                        <svg v-if="likeStatus[content.id]" viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" xmlns="http://www.w3.org/2000/svg">
-                          <path d="M7.5 21H2a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h2.5l1.5-4.5c.3-1 1.2-1.7 2.2-1.7h.6c.3 0 .6.1.8.3l4.4 3.7c.3.3.5.7.5 1.1v8.1c0 .8-.6 1.4-1.4 1.4h-4.7zm13-6h-3.5c-.3 0-.5.2-.5.5v5c0 .3.2.5.5.5h3.5c.8 0 1.5-.7 1.5-1.5v-3c0-.8-.7-1.5-1.5-1.5z"/>
-                        </svg>
-                        <svg v-else viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.5" xmlns="http://www.w3.org/2000/svg">
-                          <path d="M7.5 21H2a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h2.5l1.5-4.5c.3-1 1.2-1.7 2.2-1.7h.6c.3 0 .6.1.8.3l4.4 3.7c.3.3.5.7.5 1.1v8.1c0 .8-.6 1.4-1.4 1.4h-4.7zm13-6h-3.5c-.3 0-.5.2-.5.5v5c0 .3.2.5.5.5h3.5c.8 0 1.5-.7 1.5-1.5v-3c0-.8-.7-1.5-1.5-1.5z"/>
-                        </svg>
-                      </el-icon>
-                      {{ content.likeCount ?? 0 }}
-                    </span>
-                    <span
-                      v-if="userStore.isLoggedIn"
-                      class="stat-item favorite-item"
-                      :class="{ 'is-favorited': favoriteStatus[content.id] }"
-                      @click.stop="toggleFavorite(content.id)"
-                    >
-                      <el-icon>
-                        <StarFilled v-if="favoriteStatus[content.id]" />
-                        <Star v-else />
-                      </el-icon>
-                      {{ favoriteCounts[content.id] ?? 0 }}
-                    </span>
-                  </div>
-                </el-card>
+                <ContentCard
+                  v-for="c in contentList"
+                  :key="c.id"
+                  :content="c"
+                  :is-liked="likeStatus[c.id]"
+                  :is-favorited="favoriteStatus[c.id]"
+                  :favorite-count="favoriteCounts[c.id] || 0"
+                  :show-interaction="userStore.isLoggedIn"
+                  @view-detail="viewDetail"
+                  @toggle-like="toggleLike"
+                  @toggle-favorite="toggleFavorite"
+                />
                 <el-empty v-if="contentList.length === 0 && !loading" description="暂无内容" />
               </div>
             </div>
@@ -106,18 +51,17 @@
 import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { View, Star, StarFilled } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { getContentList } from '@/api/content'
 import { addFavorite, removeFavorite } from '@/api/favorite'
 import { addLike, removeLike } from '@/api/like'
 import { batchGetContentStatus } from '@/api/contentStatus'
 import type { Content } from '@/types/content'
-import Header from '@/components/Header.vue'
-import LeftPanel from '@/components/home/LeftPanel.vue'
+
 import RightPanel from '@/components/home/RightPanel.vue'
-import FollowBadge from '@/components/common/FollowBadge.vue'
+import ContentCard from '@/components/ContentCard.vue'
 import { globalUserBatchLoader } from '@/composables/useUserBatchLoader'
+import { usePageCache } from '@/composables/usePageCache'
 
 type ApiSuccess<T> = {
   code: number
@@ -125,8 +69,14 @@ type ApiSuccess<T> = {
   message?: string
 }
 
+
 const router = useRouter()
 const userStore = useUserStore()
+const pageCache = usePageCache<{
+  contentList: Content[]
+  total: number
+  currentPage: number
+}>('home-content')
 
 const contentList = ref<Content[]>([])
 const loading = ref(false)
@@ -140,6 +90,8 @@ let bounceTimer: number | undefined
 let paginationBounceTimer: number | undefined
 
 const rightPanelRef = ref<InstanceType<typeof RightPanel> | null>(null)
+const contentColumnRef = ref<HTMLElement | null>(null)
+const isRefreshing = ref(false)
 
 const backgroundImages = [
   'https://d00.paixin.com/thumbs/1683844/23082334/staff_1024.jpg',
@@ -151,11 +103,6 @@ const favoriteStatus = ref<Record<number, boolean>>({})
 const favoriteCounts = ref<Record<number, number>>({})
 const likeStatus = ref<Record<number, boolean>>({})
 
-const hotContents = ref<Content[]>([])
-const activeAuthors = ref<Array<{ userId?: number; avatar?: string; nickname: string; count: number; likes: number }>>(
-  []
-)
-
 let searchParams: Record<string, any> = {}
 
 const loadContent = async () => {
@@ -164,14 +111,9 @@ const loadContent = async () => {
     const response = await getContentList(currentPage.value, pageSize.value, searchParams)
     const payload = (response.data as unknown as ApiSuccess<any>).data
     const rawList = payload?.records ?? payload?.list ?? []
-    contentList.value = rawList.map((content: any) => {
-      if (content.text && content.text.includes('<mark>')) {
-        content.highlightedText = content.text
-          .replace(/<mark>/g, '<span class="highlight-keyword">')
-          .replace(/<\/mark>/g, '</span>')
-      }
-      return content
-    })
+    globalUserBatchLoader.addUsers(rawList.map((c: any) => c.userId).filter((id: number) => !!id))
+    // ES 搜索返回的高亮使用 <mark> 标签，直接透传给前端渲染
+    contentList.value = rawList.map((content: any) => content)
     total.value = payload?.total ?? 0
     if (userStore.isLoggedIn && contentList.value.length > 0) {
       await loadContentStatus()
@@ -180,53 +122,6 @@ const loadContent = async () => {
     ElMessage.error('加载内容失败')
   } finally {
     loading.value = false
-  }
-}
-
-const loadHotContentsAndAuthors = async () => {
-  try {
-    const response = await getContentList(1, 50)
-    const payload = (response.data as unknown as ApiSuccess<any>).data
-    const rawList = payload?.records ?? payload?.list ?? []
-    if (rawList.length > 0) {
-      hotContents.value = [...rawList]
-        .sort((a: Content, b: Content) => (b.likeCount ?? 0) - (a.likeCount ?? 0))
-        .slice(0, 4)
-
-      // 按 userId 聚合活跃作者，便于后续批量查询用户档案
-      const map = new Map<
-        number,
-        {
-          userId?: number
-          avatar?: string
-          nickname: string
-          count: number
-          likes: number
-        }
-      >()
-      for (const c of rawList as any[]) {
-        const uid = c.userId as number | undefined
-        if (!uid) continue
-        const name = c.nickname || '匿名'
-        const existing = map.get(uid) || {
-          userId: uid,
-          avatar: c.avatar as string | undefined,
-          nickname: name,
-          count: 0,
-          likes: 0
-        }
-        existing.count += 1
-        existing.likes += c.likeCount ?? 0
-        existing.avatar ||= c.avatar
-        existing.nickname = name
-        map.set(uid, existing)
-      }
-      activeAuthors.value = Array.from(map.values())
-        .sort((a, b) => b.likes - a.likes || b.count - a.count)
-        .slice(0, 5)
-    }
-  } catch (error) {
-    console.error('加载热点内容和活跃作者失败:', error)
   }
 }
 
@@ -262,25 +157,6 @@ const handleSearch = (params: Record<string, any>) => {
 
 const handleContentPosted = () => {
   loadContent()
-}
-
-// 批量加载首页涉及到的用户档案信息（昵称、头像、是否已关注）
-const loadUserProfilesForHome = () => {
-  const ids: number[] = []
-  ;(contentList.value as any[]).forEach((c) => {
-    if (c.userId) ids.push(c.userId)
-  })
-  ;(hotContents.value as any[]).forEach((c) => {
-    if (c.userId) ids.push(c.userId)
-  })
-  activeAuthors.value.forEach((a) => {
-    if (a.userId) ids.push(a.userId)
-  })
-
-  if (ids.length > 0) {
-    // 使用全局批量查询管理器，自动合并请求
-    globalUserBatchLoader.addUsers(ids)
-  }
 }
 
 const handleSizeChange = (size: number) => {
@@ -406,18 +282,52 @@ const toggleFavorite = async (contentId: number) => {
   }
 }
 
+const handleRefresh = async () => {
+  if (isRefreshing.value) return
+  
+  isRefreshing.value = true
+  try {
+    await loadContent()
+    pageCache.clearHasNew()
+    ElMessage.success('内容已刷新')
+  } finally {
+    isRefreshing.value = false
+  }
+}
+
+const handleScroll = (e: Event) => {
+  const target = e.target as HTMLElement
+  // 下拉刷新：滚动到顶部时触发
+  if (target.scrollTop === 0 && pageCache.hasNewContent()) {
+    handleRefresh()
+  }
+}
+
 onMounted(async () => {
+  // 每次进入首页都重新加载内容，避免搜索后切换页面再返回时仍然使用旧数据
   await loadContent()
-  await loadHotContentsAndAuthors()
-  await loadUserProfilesForHome()
+
   if (userStore.isLoggedIn && !userStore.user) {
     userStore.fetchUserInfo()
   }
+  
+  // 监听双击首页刷新事件
+  window.addEventListener('refresh-home-content', handleRefresh)
 })
 
 onBeforeUnmount(() => {
   if (bounceTimer !== undefined) clearTimeout(bounceTimer)
   if (paginationBounceTimer !== undefined) clearTimeout(paginationBounceTimer)
+  
+  // 保存当前数据到缓存
+  pageCache.setCache({
+    contentList: contentList.value,
+    total: total.value,
+    currentPage: currentPage.value
+  })
+  
+  // 移除刷新事件监听
+  window.removeEventListener('refresh-home-content', handleRefresh)
 })
 </script>
 
@@ -430,103 +340,82 @@ onBeforeUnmount(() => {
   background-repeat: no-repeat;
   background-attachment: fixed;
   position: relative;
+  padding-top: 0;
 }
 
 .main-content {
   padding: 0;
   margin: 0;
-  width: 100%;
-  display: flex;
-  justify-content: center;
 }
 
 .page-container {
   padding: 0;
   margin: 0;
-  margin-top: 5px; /* 距离header下沿5px */
   width: 100%;
-  display: flex;
-  justify-content: center;
+  box-sizing: border-box;
 }
 
 .page-layout {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr minmax(500px, 800px) 360px 1fr;
   gap: 32px;
-  justify-content: center;
-  align-items: flex-start;
-  padding: 0;
-  margin: 0;
   width: 100%;
-  max-width: 100%;
+  margin: 0;
+  padding: 20px 0;
+  min-height: 100%;
+  box-sizing: border-box;
 }
 
+/* 内容流：Grid 第2列 */
 .content-column {
-  width: 864px; /* 360px * 2.4 = 864px */
-  flex-shrink: 0;
-  position: relative;
+  grid-column: 2;
   overflow-y: auto;
-  max-height: calc(100vh - 69px); /* 64px header + 5px 间距 */
+  max-height: 100vh;
   /* 隐藏滚动条但保持滚动功能 */
-  scrollbar-width: none; /* Firefox */
-  -ms-overflow-style: none; /* IE 和 Edge */
-  
-  &::-webkit-scrollbar {
-    display: none; /* Chrome, Safari, Opera */
-  }
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
-.left-panel-wrapper, .right-panel-wrapper {
-  width: 360px;
-  flex-shrink: 0;
-  overflow: hidden; /* 禁止侧边栏滚动 */
+.content-column::-webkit-scrollbar {
+  display: none;
+}
+
+/* 右侧栏：搜索/发布/消息 */
+.right-panel-wrapper {
+  grid-column: 3;
+  display: block;
 }
 
 .left-panel, .right-panel {
-  width: 360px;
   display: flex;
   flex-direction: column;
   gap: 16px;
   position: sticky;
-  top: 69px; /* 64px header + 5px 间距 */
+  top: 20px;
   align-self: flex-start;
-  transition: transform 0.3s ease;
-  /* 允许内容溢出，但不允许容器本身滚动 */
-  overflow: visible;
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  /* 隐藏滚动条 */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 .content-list .content-card {
   margin-bottom: 20px;
 }
 
-.content-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
-  
-  .nickname {
-    font-weight: 500;
-    color: #212121;
-    font-size: 15px;
-    flex-shrink: 0;
-  }
-  
-  .time {
-    margin-left: auto;
-    font-size: 12px;
-    color: #9E9E9E;
-    flex-shrink: 0;
-  }
-}
-
 .content-text {
-  :deep(.highlight-keyword) {
-    background: linear-gradient(135deg, rgba(255, 152, 0, 0.3) 0%, rgba(255, 193, 7, 0.25) 100%);
-    color: #FF6F00;
+  // ES 高亮 mark 标签样式（蓝白系）
+  :deep(mark) {
+    background: rgba(96, 165, 250, 0.18);
+    color: #1d4ed8;
     font-weight: 600;
-    padding: 2px 4px;
+    padding: 1px 3px;
     border-radius: 3px;
-    box-shadow: 0 1px 2px rgba(255, 152, 0, 0.2);
   }
 }
 
@@ -587,6 +476,35 @@ onBeforeUnmount(() => {
 
 .pagination-bounce {
   animation: pagination-bounce 0.4s ease !important;
+}
+
+.content-card {
+  border: 1px solid var(--tw-border);
+  border-radius: 16px;
+  padding: 16px;
+  transition: background 0.25s;
+
+  &:hover {
+    background: var(--tw-hover-bg);
+  }
+}
+
+.content-header {
+  display: flex; gap: 12px; margin-bottom: 10px;
+  .nickname { font-weight: 600; }
+  .time { font-size: 12px; color: var(--tw-text-secondary); }
+}
+
+.content-text {
+  white-space: pre-wrap;
+  margin: 10px 0 14px;
+  font-size: 15px;
+}
+
+.content-footer {
+  display: flex; gap: 24px; font-size: 13px; color: var(--tw-text-secondary);
+  .stat-item { display:flex; align-items:center; gap:4px; cursor:pointer; }
+  .stat-item.active { color: var(--tw-primary); }
 }
 
 @keyframes pagination-bounce {

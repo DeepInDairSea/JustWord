@@ -1,124 +1,59 @@
-// 全局样式 - 红白主题
+@use "./theme";
 
-// 主题色变量
-$primary-color: #E53935;
-$primary-color-dark: #D32F2F;
-$primary-color-light: #EF5350;
-$white: #FFFFFF;
-$text-primary: #212121;
-$text-secondary: #757575;
-$border-color: #E0E0E0;
-$bg-color: #FAFAFA;
-
-// 字体
 * {
-  font-family: 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  box-sizing: border-box;
 }
 
 body {
   margin: 0;
-  padding: 0;
-  background-color: $white;
-  color: $text-primary;
-  line-height: 1.6;
+  font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  background: var(--tw-bg);
+  color: var(--tw-text);
+  transition: background 0.3s, color 0.3s;
 }
 
-// Element Plus 主题覆盖
-:root {
-  --el-color-primary: #{$primary-color};
-  --el-color-primary-light-3: #{$primary-color-light};
-  --el-color-primary-dark-2: #{$primary-color-dark};
-}
-
-// 链接样式
+/* link / primary text */
 a {
-  color: $primary-color;
+  color: var(--tw-primary);
   text-decoration: none;
-  transition: color 0.3s ease;
-  
-  &:hover {
-    color: $primary-color-dark;
-  }
+  transition: color 0.2s;
+}
+a:hover { color: var(--tw-primary-hover); }
+
+/* generic card */
+.card-dark {
+  background: var(--tw-bg-elevated);
+  border: 1px solid var(--tw-border);
+  border-radius: 12px;
+  transition: background 0.3s, border-color 0.3s;
 }
 
-// 按钮样式增强
-.el-button--primary {
-  background-color: $primary-color;
-  border-color: $primary-color;
-  
-  &:hover {
-    background-color: $primary-color-dark;
-    border-color: $primary-color-dark;
-  }
+/* Element Plus 主题变量覆盖 */
+:root {
+  --el-color-primary: var(--tw-primary);
+  --el-color-primary-light-3: var(--tw-primary-hover);
+  --el-text-color-primary: var(--tw-text);
+  --el-text-color-regular: var(--tw-text);
+  --el-text-color-secondary: var(--tw-text-secondary);
+  --el-bg-color: var(--tw-bg);
+  --el-bg-color-page: var(--tw-bg);
+  --el-bg-color-overlay: var(--tw-bg-elevated);
+  --el-border-color: var(--tw-border);
+  --el-border-color-light: var(--tw-border);
+  --el-fill-color-blank: var(--tw-bg-elevated);
 }
 
-// 卡片样式
-.el-card {
-  border-radius: 8px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
-  transition: box-shadow 0.3s ease;
-  
-  &:hover {
-    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
-  }
+/* Element Plus 下拉菜单样式 */
+.el-dropdown-menu {
+  background: var(--tw-bg-elevated) !important;
+  border: 1px solid var(--tw-border) !important;
 }
 
-// 输入框焦点样式
-.el-input__wrapper {
-  &:hover {
-    box-shadow: 0 0 0 1px $primary-color-light inset;
-  }
-  
-  &.is-focus {
-    box-shadow: 0 0 0 1px $primary-color inset;
-  }
-}
-
-// 页面容器
-.page-container {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 20px;
-}
-
-// 分页下拉菜单全局样式 - 确保磨砂玻璃效果
-.el-select__popper.el-popper {
-  &.el-pagination__sizes-popper {
-    background: transparent !important;
-    border: 1px solid rgba(255, 255, 255, 0.25) !important;
-    border-radius: 8px !important;
-    box-shadow: none !important;
-    backdrop-filter: blur(24px) saturate(200%) !important;
-    -webkit-backdrop-filter: blur(24px) saturate(200%) !important;
-    padding: 4px 0 !important;
-
-    .el-select-dropdown__item {
-      background: transparent !important;
-      color: rgba(0, 0, 0, 0.85) !important;
-      transition: all 0.2s ease !important;
+.el-dropdown-menu__item {
+  color: var(--tw-text) !important;
 
       &:hover {
-        background: rgba(255, 255, 255, 0.2) !important;
-        color: rgba(0, 0, 0, 0.95) !important;
-      }
-
-      &.selected {
-        background: rgba(255, 255, 255, 0.25) !important;
-        color: rgba(229, 57, 53, 0.9) !important;
-        font-weight: 500 !important;
-      }
-    }
+    background: var(--tw-hover-bg) !important;
+    color: var(--tw-text) !important;
   }
 }
-
-// 响应式
-@media (max-width: 768px) {
-  .page-container {
-    padding: 10px;
-  }
-}
-
-
-
