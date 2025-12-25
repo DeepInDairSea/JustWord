@@ -83,7 +83,7 @@ mybatis-plus:
 
 # 消息服务配置
 message:
-  # 消息保留天数
+  # 消息保留天数（数据库）
   retention-days: 3
   # 心跳间隔（秒）
   heartbeat-interval: 30
@@ -91,6 +91,22 @@ message:
   websocket:
     path: /ws/message
     allowed-origins: "*"
+  # 大厅消息 Redis 配置
+  hall:
+    # 最大保留数量（超过此数量会自动清理）
+    max-count: 500
+    # TTL 时长（小时），设置为较长的时间，避免频繁重置TTL
+    ttl-hours: 24
+    # 触发清理任务的消息数量阈值（当消息数量超过此值时，触发清理）
+    cleanup-threshold: 600
+    # 清理时保留的消息数量（清理后保留此数量的最新消息）
+    keep-count: 400
+  # 私聊消息 Redis 配置
+  private:
+    # 最大保留数量
+    max-count: 200
+    # TTL 时长（小时）
+    ttl-hours: 24
 
 # Knife4j 配置
 knife4j:

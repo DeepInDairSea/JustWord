@@ -1,6 +1,5 @@
 package com.justword.content;
 
-import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.data.elasticsearch.ElasticsearchDataAutoConfiguration;
@@ -8,7 +7,7 @@ import org.springframework.boot.autoconfigure.elasticsearch.ElasticsearchClientA
 import org.springframework.cloud.client.discovery.EnableDiscoveryClient;
 import org.springframework.cloud.openfeign.EnableFeignClients;
 import org.springframework.scheduling.annotation.EnableAsync;
-import org.springframework.context.annotation.ComponentScan;
+import org.springframework.scheduling.annotation.EnableScheduling;
 import com.justword.feign.config.FeignConfiguration;
 
 /**
@@ -18,14 +17,15 @@ import com.justword.feign.config.FeignConfiguration;
 @EnableDiscoveryClient
 @EnableFeignClients(basePackages = "com.justword.feign", defaultConfiguration = FeignConfiguration.class)
 @EnableAsync
-//@MapperScan("com.justword.content.mapper")
-//@ComponentScan("com.justword.content")
+@EnableScheduling
 public class ContentApplication {
     
     public static void main(String[] args) {
         SpringApplication.run(ContentApplication.class, args);
     }
 }
+
+
 
 
 

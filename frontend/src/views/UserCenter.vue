@@ -35,14 +35,14 @@
                         :profile="user || undefined"
                       />
                       <!-- 私信按钮：跳转到消息模块 -->
-                      <el-button
+                    <el-button
                         class="pm-btn"
                         size="small"
                         type="primary"
                         @click="goToPrivateMessages"
-                      >
+                    >
                         私信
-                      </el-button>
+                    </el-button>
                     </div>
                   </template>
                 </div>

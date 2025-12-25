@@ -48,6 +48,9 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteMapper, UserContent
     @Autowired(required = false)
     private UserFeign userFeign;
     
+    @Autowired(required = false)
+    private com.justword.content.service.IContentDailyStatsService contentDailyStatsService;
+    
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void addFavorite(Long userId, Long contentId) {
@@ -74,6 +77,11 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteMapper, UserContent
         sendStatisticsIncrementMessage(content.getUserId(), "FAVORITE_COUNT", 1);
         // 更新用户的"我的收藏"统计（增量更新）
         sendStatisticsIncrementMessage(userId, "MY_FAVORITE_COUNT", 1);
+        
+        // 记录每日统计（异步）
+        if (contentDailyStatsService != null) {
+            contentDailyStatsService.recordContentFavorite(contentId);
+        }
     }
     
     @Override

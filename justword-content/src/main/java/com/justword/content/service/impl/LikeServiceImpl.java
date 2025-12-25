@@ -47,6 +47,9 @@ public class LikeServiceImpl extends ServiceImpl<UserLikeMapper, UserLike> imple
     @Autowired(required = false)
     private UserFeign userFeign;
     
+    @Autowired(required = false)
+    private com.justword.content.service.IContentDailyStatsService contentDailyStatsService;
+    
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void addLike(Long userId, Long contentId) {
@@ -82,6 +85,11 @@ public class LikeServiceImpl extends ServiceImpl<UserLikeMapper, UserLike> imple
         sendStatisticsIncrementMessage(content.getUserId(), "LIKE_COUNT", 1);
         // 更新用户的"我的喜欢"统计（增量更新）
         sendStatisticsIncrementMessage(userId, "MY_LIKE_COUNT", 1);
+        
+        // 记录每日统计（异步）
+        if (contentDailyStatsService != null) {
+            contentDailyStatsService.recordContentLike(contentId);
+        }
     }
     
     @Override
@@ -209,6 +217,10 @@ public class LikeServiceImpl extends ServiceImpl<UserLikeMapper, UserLike> imple
                     
                     try {
                         contentMapper.batchIncrementViewCount(contentIds);
+                        // 记录每日统计（异步）
+                        for (Long contentId : contentIds) {
+                            contentDailyStatsService.recordContentLike(contentId);
+                        }
                     } catch (Exception e) {
                         log.warn("批量更新浏览量失败，降级为单个更新: {}", e.getMessage());
                         // 降级为单个更新

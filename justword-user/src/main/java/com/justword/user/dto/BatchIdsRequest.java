@@ -9,3 +9,7 @@ public class BatchIdsRequest {
     private List<Long> ids;
 }
 
+
+
+
+

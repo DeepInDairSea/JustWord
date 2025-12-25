@@ -12,6 +12,7 @@ spring:
     time-zone: Asia/Shanghai
   config:
     import:
+      - optional:nacos:shared-redis-dev.yaml?group=DEFAULT_GROUP&refreshEnabled=true
       - optional:nacos:justword-common.yaml?group=DEFAULT_GROUP&refreshEnabled=true
       - optional:nacos:justword-content-dev.yaml?group=DEFAULT_GROUP&refreshEnabled=true
   cloud:
@@ -40,6 +41,18 @@ spring:
     password: ${ELASTICSEARCH_PASSWORD:}
 #  main:
 #    allow-bean-definition-overriding: true
+  data:
+    redis:
+      host: ${REDIS_HOST:192.168.197.167}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+      timeout: 3000
+      lettuce:
+        pool:
+          max-active: 8
+          max-idle: 8
+          min-idle: 0
   rabbitmq:
     host: ${RABBITMQ_HOST:192.168.197.167}
     port: ${RABBITMQ_PORT:5672}

@@ -10,6 +10,7 @@ spring:
   # 👇 关键：必须显式 import nacos，哪怕只是 optional
   config:
     import:
+      - optional:nacos:shared-redis-dev.yaml?group=DEFAULT_GROUP&refreshEnabled=true
       - optional:nacos:justword-common.yaml?group=DEFAULT_GROUP&refreshEnabled=true
       - optional:nacos:justword-auth-dev.yaml?group=DEFAULT_GROUP&refreshEnabled=true
       # 自动加载 {name}-{profile}.yaml 不需要手动 import，

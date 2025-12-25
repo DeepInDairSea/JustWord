@@ -41,7 +41,7 @@ public class UserController {
     
     @Operation(summary = "根据ID获取用户信息（包含是否已关注）")
     @GetMapping("/profile/{id}")
-    public Result<UserProfileVO> getUserById(@PathVariable Long id,
+    public Result<UserProfileVO> getUserById(@PathVariable(name = "id") Long id,
                                              @RequestHeader(value = "X-User-Id", required = false) Long currentUserId) {
         User user = userService.getById(id);
         if (user == null) {

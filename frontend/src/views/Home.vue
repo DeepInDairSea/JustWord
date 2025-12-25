@@ -306,7 +306,7 @@ const handleScroll = (e: Event) => {
 onMounted(async () => {
   // 每次进入首页都重新加载内容，避免搜索后切换页面再返回时仍然使用旧数据
   await loadContent()
-
+  
   if (userStore.isLoggedIn && !userStore.user) {
     userStore.fetchUserInfo()
   }

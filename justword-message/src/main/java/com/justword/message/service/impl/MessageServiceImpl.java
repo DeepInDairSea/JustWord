@@ -37,9 +37,40 @@ public class MessageServiceImpl extends ServiceImpl<MessageMapper, Message> impl
     private Integer retentionDays;
 
     /**
-     * 只言大厅和私聊消息在 Redis 中的保留时长（小时）
+     * 大厅消息在 Redis 中的最大保留数量
      */
-    private static final long MESSAGE_TTL_HOURS = 3L;
+    @Value("${message.hall.max-count:500}")
+    private Integer hallMaxCount;
+    
+    /**
+     * 大厅消息在 Redis 中的保留时长（小时），设置为较长的时间，避免频繁重置TTL
+     */
+    @Value("${message.hall.ttl-hours:24}")
+    private Long hallTtlHours;
+    
+    /**
+     * 触发清理任务的消息数量阈值（当消息数量超过此值时，触发清理）
+     */
+    @Value("${message.hall.cleanup-threshold:600}")
+    private Integer hallCleanupThreshold;
+    
+    /**
+     * 清理时保留的消息数量（清理后保留此数量的最新消息）
+     */
+    @Value("${message.hall.keep-count:400}")
+    private Integer hallKeepCount;
+    
+    /**
+     * 私聊消息在 Redis 中的最大保留数量
+     */
+    @Value("${message.private.max-count:200}")
+    private Integer privateMaxCount;
+    
+    /**
+     * 私聊消息在 Redis 中的保留时长（小时）
+     */
+    @Value("${message.private.ttl-hours:24}")
+    private Long privateTtlHours;
 
     private static final String HALL_MESSAGE_KEY = "justword:message:hall";
     private static final String USER_MESSAGE_KEY_PREFIX = "justword:message:user:";
@@ -49,7 +80,7 @@ public class MessageServiceImpl extends ServiceImpl<MessageMapper, Message> impl
     public Message sendMessage(Long senderId, Long receiverId, String content, String messageType) {
         // @ 不再作为私信处理，只是普通文本，用于提示"提到你"
         // 私信只能通过专门的私信接口发送
-        
+
         Message message = Message.builder()
                 .senderId(senderId)
                 .receiverId(receiverId)
@@ -67,26 +98,56 @@ public class MessageServiceImpl extends ServiceImpl<MessageMapper, Message> impl
                     senderId, receiverId, e.getMessage());
         }
 
-        // 将消息写入 Redis，设置 3 小时 TTL，并限制列表长度
+        // 将消息写入 Redis，使用优化的过期策略
         try {
             if (receiverId == null || receiverId == 0L) {
                 // 大厅消息：写入大厅列表
                 redisTemplate.opsForList().rightPush(HALL_MESSAGE_KEY, message);
-                // 限制列表长度，只保留最近 100 条
-                redisTemplate.opsForList().trim(HALL_MESSAGE_KEY, -100, -1);
-                redisTemplate.expire(HALL_MESSAGE_KEY, Duration.ofHours(MESSAGE_TTL_HOURS));
+                
+                // 获取当前消息数量
+                Long currentSize = redisTemplate.opsForList().size(HALL_MESSAGE_KEY);
+                
+                // 如果消息数量超过阈值，触发清理任务
+                if (currentSize != null && currentSize > hallCleanupThreshold) {
+                    // 清理旧消息，只保留最新的 N 条
+                    redisTemplate.opsForList().trim(HALL_MESSAGE_KEY, -hallKeepCount, -1);
+                    log.debug("大厅消息数量超过阈值 {}，已清理至 {} 条", hallCleanupThreshold, hallKeepCount);
+                } else if (currentSize != null && currentSize > hallMaxCount) {
+                    // 如果超过最大保留数量，但未达到清理阈值，只限制长度
+                    redisTemplate.opsForList().trim(HALL_MESSAGE_KEY, -hallMaxCount, -1);
+                }
+                
+                // 设置较长的 TTL，避免频繁重置（只在 key 不存在或即将过期时设置）
+                Long ttl = redisTemplate.getExpire(HALL_MESSAGE_KEY);
+                if (ttl == null || ttl < 3600) { // 如果 key 不存在或剩余时间少于1小时，重新设置TTL
+                    redisTemplate.expire(HALL_MESSAGE_KEY, Duration.ofHours(hallTtlHours));
+                }
             } else {
                 // 私聊消息：分别写入接收者和发送者的列表，方便双方都能看到自己的历史
                 String receiverKey = USER_MESSAGE_KEY_PREFIX + receiverId;
                 String senderKey = USER_MESSAGE_KEY_PREFIX + senderId;
 
+                // 写入接收者列表
                 redisTemplate.opsForList().rightPush(receiverKey, message);
-                redisTemplate.opsForList().trim(receiverKey, -100, -1); // 限制长度
-                redisTemplate.expire(receiverKey, Duration.ofHours(MESSAGE_TTL_HOURS));
+                Long receiverSize = redisTemplate.opsForList().size(receiverKey);
+                if (receiverSize != null && receiverSize > privateMaxCount) {
+                    redisTemplate.opsForList().trim(receiverKey, -privateMaxCount, -1);
+                }
+                Long receiverTtl = redisTemplate.getExpire(receiverKey);
+                if (receiverTtl == null || receiverTtl < 3600) {
+                    redisTemplate.expire(receiverKey, Duration.ofHours(privateTtlHours));
+                }
 
+                // 写入发送者列表
                 redisTemplate.opsForList().rightPush(senderKey, message);
-                redisTemplate.opsForList().trim(senderKey, -100, -1); // 限制长度
-                redisTemplate.expire(senderKey, Duration.ofHours(MESSAGE_TTL_HOURS));
+                Long senderSize = redisTemplate.opsForList().size(senderKey);
+                if (senderSize != null && senderSize > privateMaxCount) {
+                    redisTemplate.opsForList().trim(senderKey, -privateMaxCount, -1);
+                }
+                Long senderTtl = redisTemplate.getExpire(senderKey);
+                if (senderTtl == null || senderTtl < 3600) {
+                    redisTemplate.expire(senderKey, Duration.ofHours(privateTtlHours));
+                }
                 
                 // 更新会话列表（异步，避免阻塞）
                 try {

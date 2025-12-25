@@ -3,7 +3,7 @@
     <div class="page-header">
       <h2>私信 · 消息中心</h2>
     </div>
-
+    
     <div class="messages-layout">
       <!-- 会话列表 -->
       <aside class="conversation-list" v-loading="loadingConversations">
@@ -50,8 +50,8 @@
         <div class="chat-body" v-loading="loadingMessages">
           <div class="chat-messages">
             <div
-              v-for="msg in messages"
-              :key="msg.id"
+        v-for="msg in messages"
+        :key="msg.id"
               :class="['chat-item', msg.senderId === userStore.user?.id ? 'from-me' : 'from-other']"
             >
               <div class="bubble">
@@ -245,18 +245,18 @@ const getUserAvatar = (userId: number) => {
 
 const formatTime = (time?: string) => {
   if (!time) return ''
-  const date = new Date(time)
+    const date = new Date(time)
   if (Number.isNaN(date.getTime())) return ''
-  const now = new Date()
-  const diff = now.getTime() - date.getTime()
-  const minutes = Math.floor(diff / 60000)
-  const hours = Math.floor(diff / 3600000)
-  const days = Math.floor(diff / 86400000)
-  if (minutes < 1) return '刚刚'
-  if (minutes < 60) return `${minutes}分钟前`
-  if (hours < 24) return `${hours}小时前`
-  if (days < 7) return `${days}天前`
-  return date.toLocaleDateString('zh-CN')
+    const now = new Date()
+    const diff = now.getTime() - date.getTime()
+    const minutes = Math.floor(diff / 60000)
+    const hours = Math.floor(diff / 3600000)
+    const days = Math.floor(diff / 86400000)
+    if (minutes < 1) return '刚刚'
+    if (minutes < 60) return `${minutes}分钟前`
+    if (hours < 24) return `${hours}小时前`
+    if (days < 7) return `${days}天前`
+    return date.toLocaleDateString('zh-CN')
 }
 
 // WebSocket 消息处理
@@ -341,7 +341,7 @@ onBeforeUnmount(() => {
 
 .page-header {
   margin-bottom: 20px;
-
+  
   h2 {
     font-size: 24px;
     font-weight: 700;
@@ -372,7 +372,7 @@ onBeforeUnmount(() => {
   transition: background 0.2s;
   border-radius: 12px; // 添加圆角
   margin: 2px 8px; // 添加左右边距，让圆角效果更明显
-
+  
   &:hover {
     background: var(--tw-hover-bg);
   }
@@ -471,15 +471,15 @@ onBeforeUnmount(() => {
 
   .info {
     .name {
-      font-weight: 600;
-      color: var(--tw-text);
-    }
-
-    .username {
-      font-size: 12px;
-      color: var(--tw-text-secondary);
-    }
+    font-weight: 600;
+    color: var(--tw-text);
   }
+  
+    .username {
+    font-size: 12px;
+    color: var(--tw-text-secondary);
+  }
+}
 }
 
 .chat-body {
@@ -517,7 +517,7 @@ onBeforeUnmount(() => {
     padding: 8px 10px;
     border-radius: 14px;
     background: var(--tw-bg);
-    color: var(--tw-text);
+  color: var(--tw-text);
     font-size: 13px;
 
     .time {

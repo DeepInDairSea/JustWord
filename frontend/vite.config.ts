@@ -10,10 +10,13 @@ export default defineConfig({
     }
   },
   server: {
+    host: '0.0.0.0',    // 👈 关键！允许外部访问
     port: 3000,
     proxy: {
       '/api': {
-        target: 'http://localhost:7070',
+        // target: 'http://localhost:7070',
+                // target: 'http://localhost:7070',
+        target: 'http://192.168.0.105:7070',
         changeOrigin: true,
         rewrite: (path) => path,
         secure: false,

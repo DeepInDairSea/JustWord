@@ -16,11 +16,11 @@
             @{{ userProfile.username }}
           </div>
           <!-- 关注按钮贴近用户名 -->
-          <FollowBadge
-            v-if="content.userId && !isSelf"
-            :user-id="content.userId"
-            :profile="userProfile"
-          />
+        <FollowBadge
+          v-if="content.userId && !isSelf"
+          :user-id="content.userId"
+          :profile="userProfile"
+        />
         </div>
         <div class="time">{{ formatTime(content.createTime) }}</div>
       </div>

@@ -47,16 +47,16 @@ const loadFollowState = async () => {
     )
   } else {
     // 否则使用全局批量缓存，并在必要时触发批量加载
-    const cachedUser = globalUserBatchLoader.getUser(props.userId)
+  const cachedUser = globalUserBatchLoader.getUser(props.userId)
     if (!cachedUser) {
-      globalUserBatchLoader.addUsers([props.userId])
+  globalUserBatchLoader.addUsers([props.userId])
     }
     watch(
       () => globalUserBatchLoader.userProfileCache[props.userId],
       (newUser) => {
-        if (newUser && typeof newUser.isFollowing === 'boolean') {
-          isFollowing.value = !!newUser.isFollowing
-        }
+    if (newUser && typeof newUser.isFollowing === 'boolean') {
+      isFollowing.value = !!newUser.isFollowing
+    }
       },
       { immediate: true }
     )
@@ -105,7 +105,7 @@ onMounted(() => {
     border-radius: 999px;
     font-weight: 500;
     transition: all 0.2s;
-
+    
     // 未关注状态：简单浅蓝 + 白字，无毛玻璃/光晕
     &:not(.is-following) {
       background: #3b82f6;
