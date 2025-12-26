@@ -1,6 +1,10 @@
 <template>
   <view class="login-container" @click="handleContainerClick">
-    <view class="login-box" :class="{ 'collapsed': isFormCollapsed }">
+    <view 
+      class="login-box" 
+      :class="{ 'collapsed': isFormCollapsed }"
+      :style="{ transform: `translateY(${formOffsetY}px)` }"
+    >
       <!-- Logo区域 -->
       <view class="logo-section" :class="{ 'logo-small': isFormCollapsed }">
         <text class="logo-text" :class="{ 'logo-text-small': isFormCollapsed }">只言</text>
@@ -31,7 +35,7 @@
               class="dropdown-btn"
               @click.stop="toggleUserList"
             >
-              <text class="dropdown-icon">{{ showUserList ? '^' : '⌄' }}</text>
+              <text class="dropdown-icon">^</text>
             </view>
           </view>
           
@@ -91,10 +95,11 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { useUserStore } from '../../stores/user'
 import { onLoad } from '@dcloudio/uni-app'
-import { getAllUserInfos, getPassword, getLastUsername, deletePassword } from '../../utils/userStorage'
+import { getAllUserInfos, getPassword, getLastUsername, deletePassword, addUsername, saveUserInfo } from '../../utils/userStorage'
+import { executeLoginCallback } from '../../utils/authGuard'
 
 const userStore = useUserStore()
 
@@ -106,20 +111,36 @@ const userList = ref([])
 const showUserList = ref(false)
 const isFormCollapsed = ref(false)
 const selectedUserAvatar = ref('')
+const windowHeight = ref(0)
+const initialWindowHeight = ref(0)
+const formOffsetY = ref(0)
+const passwordRiskConfirmed = ref(false)
 
 // 加载用户列表
 const loadUserList = () => {
   userList.value = getAllUserInfos()
   
-  // 加载最后使用的用户
-  const lastUsername = getLastUsername()
-  if (lastUsername) {
-    const lastUser = userList.value.find(u => u.username === lastUsername)
-    if (lastUser) {
-      username.value = lastUser.username
-      selectedUserAvatar.value = lastUser.avatar || '/static/default-avatar.png'
-      if (lastUser.password) {
-        password.value = lastUser.password
+  // 优先加载记住的账号
+  const rememberedUsername = uni.getStorageSync('justword:remembered_username')
+  const rememberedAvatar = uni.getStorageSync('justword:remembered_avatar')
+  
+  if (rememberedUsername) {
+    username.value = rememberedUsername
+    if (rememberedAvatar) {
+      selectedUserAvatar.value = rememberedAvatar
+    }
+    // 不自动填充密码，每次登录都需要输入
+    password.value = ''
+  } else {
+    // 加载最后使用的用户
+    const lastUsername = getLastUsername()
+    if (lastUsername) {
+      const lastUser = userList.value.find(u => u.username === lastUsername)
+      if (lastUser) {
+        username.value = lastUser.username
+        selectedUserAvatar.value = lastUser.avatar || '/static/default-avatar.png'
+        // 不自动填充密码，每次登录都需要输入
+        password.value = ''
       }
     }
   }
@@ -139,24 +160,29 @@ const selectUser = (user) => {
   username.value = user.username
   selectedUserAvatar.value = user.avatar || '/static/default-avatar.png'
   
-  if (user.password) {
-    password.value = user.password
-  } else {
-    password.value = ''
-  }
+  // 不自动填充密码，每次登录都需要输入（除非使用第三方授权）
+  password.value = ''
   
   showUserList.value = false
 }
 
 // 用户名输入框获得焦点
 const handleUsernameFocus = () => {
-  if (isFormCollapsed.value) {
-    isFormCollapsed.value = false
-  }
+  // 获取焦点时折叠表单并上移，避免被输入法遮挡
+  isFormCollapsed.value = true
+  formOffsetY.value = -60
 }
 
 // 用户名输入框失去焦点
 const handleUsernameBlur = () => {
+  // 失焦时根据本地用户信息加载头像
+  const name = username.value.trim()
+  if (name) {
+    const user = userList.value.find(u => u.username === name)
+    if (user) {
+      selectedUserAvatar.value = user.avatar || '/static/default-avatar.png'
+    }
+  }
   // 延迟隐藏用户列表，给点击时间
   setTimeout(() => {
     showUserList.value = false
@@ -166,14 +192,12 @@ const handleUsernameBlur = () => {
 // 密码输入框获得焦点
 const handlePasswordFocus = () => {
   isFormCollapsed.value = true
+  formOffsetY.value = -60
 }
 
 // 密码输入框失去焦点
 const handlePasswordBlur = () => {
-  // 延迟展开表单
-  setTimeout(() => {
-    isFormCollapsed.value = false
-  }, 300)
+  // 展开/复位由高度变化和外部点击统一控制
 }
 
 // 点击容器空白处
@@ -184,6 +208,8 @@ const handleContainerClick = () => {
   if (showUserList.value) {
     showUserList.value = false
   }
+  // 点击空白处时复位表单位置
+  formOffsetY.value = 0
 }
 
 // 记住密码选项变化
@@ -194,8 +220,53 @@ const handleRememberChange = (e) => {
   }
 }
 
+// 监听窗口高度变化，用于判断输入法显示/隐藏
+let resizeCallback = null
+
 onMounted(() => {
   loadUserList()
+  try {
+    const info = uni.getSystemInfoSync()
+    initialWindowHeight.value = info.windowHeight
+    windowHeight.value = info.windowHeight
+  } catch (e) {
+    // 忽略获取失败
+  }
+
+  resizeCallback = (res) => {
+    const h = res.size?.windowHeight || res.windowHeight
+    if (!h) return
+    const oldHeight = windowHeight.value
+    windowHeight.value = h
+
+    // 高度变小：认为输入法唤起，折叠并上移
+    if (h < initialWindowHeight.value - 50) {
+      isFormCollapsed.value = true
+      formOffsetY.value = -60
+    }
+
+    // 高度变长：认为输入法收起，恢复表单
+    if (h >= initialWindowHeight.value - 20) {
+      isFormCollapsed.value = false
+      formOffsetY.value = 0
+    }
+  }
+
+  // #ifdef APP-PLUS || H5 || MP
+  uni.onWindowResize(resizeCallback)
+  // #endif
+})
+
+onUnmounted(() => {
+  // #ifdef APP-PLUS || H5 || MP
+  if (resizeCallback) {
+    try {
+      uni.offWindowResize(resizeCallback)
+    } catch (e) {
+      // 忽略
+    }
+  }
+  // #endif
 })
 
 const handleLogin = async () => {
@@ -215,27 +286,91 @@ const handleLogin = async () => {
     return
   }
 
+  // 如果勾选了记住密码，但尚未确认风险，先提示再决定是否继续
+  if (rememberPassword.value && !passwordRiskConfirmed.value) {
+    uni.showModal({
+      title: '是否记住密码？',
+      content: '密码将保存在本地，存在安全风险。建议不要勾选“记住密码”。',
+      confirmText: '继续并记住',
+      cancelText: '不记住',
+      success: (res) => {
+        if (res.confirm) {
+          passwordRiskConfirmed.value = true
+          // 用户确认后再次触发登录
+          handleLogin()
+        } else {
+          rememberPassword.value = false
+        }
+      }
+    })
+    return
+  }
+
   loading.value = true
 
   try {
-    // 直接调用 userStore.login，与 register.vue 中的用法一致
+    // 调用登录接口
     const result = await userStore.login(username.value, password.value, 'USER', rememberPassword.value)
     
     if (result.success) {
+      const userData = result.data
+      
+      // 保存登录信息
+      if (userData && userData.user) {
+        const user = userData.user
+        // 添加到历史账号列表
+        addUsername(username.value)
+        // 保存用户信息（头像、昵称等）
+        saveUserInfo(username.value, {
+          avatar: user.avatar,
+          nickname: user.nickname,
+          id: user.id
+        })
+      }
+      
+      // 保存登录时间
+      uni.setStorageSync('justword:loginTime', Date.now())
+      
+      // 如果选择了记住密码，保存密码（使用系统安全存储）
+      if (rememberPassword.value) {
+        try {
+          // #ifdef APP-PLUS
+          // 使用系统安全存储（需要原生插件支持）
+          // const keychain = plus.keychain
+          // #endif
+          
+          const { savePassword } = await import('../../utils/userStorage')
+          savePassword(username.value, password.value)
+        } catch (error) {
+          console.warn('保存密码失败:', error)
+        }
+      }
+      
       uni.showToast({
         title: '登录成功',
         icon: 'success'
       })
       
+      // 执行登录回调
+      executeLoginCallback()
+      
       setTimeout(() => {
-        uni.switchTab({
-          url: '/pages/index/index'
-        }).catch((err) => {
-          console.error('跳转失败:', err)
-          uni.reLaunch({
+        // 检查是否有回调需要返回
+        const pages = getCurrentPages()
+        if (pages && pages.length > 1) {
+          // 有上一页，返回上一页
+          uni.navigateBack()
+        } else {
+          // 没有上一页，跳转到首页
+          uni.switchTab({
             url: '/pages/index/index'
+          }).catch((err) => {
+            console.error('跳转失败:', err)
+            uni.reLaunch({
+              url: '/pages/index/index'
+            })
           })
-        })
+        }
       }, 1000)
     } else {
       uni.showToast({
@@ -401,6 +536,11 @@ const goToRegister = () => {
   color: #999;
   line-height: 1;
   font-weight: bold;
+  transition: transform 0.3s ease;
+  
+  &.rotated {
+    transform: rotate(180deg);
+  }
 }
 
 .form-collapsed .dropdown-btn {

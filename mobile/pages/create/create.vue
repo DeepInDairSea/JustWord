@@ -45,6 +45,7 @@ import { ref } from 'vue'
 import { useUserStore } from '../../stores/user'
 import { contentApi } from '../../api/request'
 import { onLoad } from '@dcloudio/uni-app'
+import { checkLoginAndIntercept } from '../../utils/authGuard'
 
 const userStore = useUserStore()
 
@@ -80,13 +81,12 @@ const goToLogin = () => {
 }
 
 const handleSubmit = async () => {
-  if (!userStore.isLoggedIn) {
-    uni.showToast({
-      title: '请先登录',
-      icon: 'none'
-    })
-    return
-  }
+  // 检查登录状态并拦截
+  const canProceed = await checkLoginAndIntercept('publish', () => {
+    // 登录成功后的回调
+    handleSubmit()
+  })
+  if (!canProceed) return
 
   if (!content.value.trim() && images.value.length === 0) {
     uni.showToast({

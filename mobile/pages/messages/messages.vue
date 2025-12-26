@@ -69,6 +69,7 @@ import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useUserStore } from '../../stores/user'
 import { messageApi, userApi } from '../../api/request'
+import { checkLoginAndIntercept } from '../../utils/authGuard'
 import { 
   getAllConversations, 
   getActiveConversations, 
@@ -336,7 +337,14 @@ const handleWebSocketMessage = (data) => {
 }
 
 // 页面显示时刷新
-onShow(() => {
+onShow(async () => {
+  // 检查登录状态并拦截
+  const canProceed = await checkLoginAndIntercept('enterMessages', () => {
+    // 登录成功后重新加载
+    onShow()
+  })
+  if (!canProceed) return
+  
   loadConversations()
   
   // 确保 WebSocket 已连接

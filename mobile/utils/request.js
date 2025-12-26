@@ -151,7 +151,7 @@ const requestInterceptor = (config) => {
 }
 
 // 响应拦截器
-const responseInterceptor = (response) => {
+const responseInterceptor = async (response) => {
   console.log('=== 收到响应 ===')
   console.log('状态码:', response.statusCode)
   console.log('响应数据:', response.data)
@@ -203,14 +203,26 @@ const responseInterceptor = (response) => {
       if (data.code === 401) {
         const token = uni.getStorageSync('accessToken')
         if (token) {
-          // 用户已登录但 token 失效，清除登录信息并跳转登录页
-          console.log('Token 失效，清除登录信息并跳转登录页')
-          uni.removeStorageSync('accessToken')
-          uni.removeStorageSync('refreshToken')
-          uni.removeStorageSync('userInfo')
-          uni.reLaunch({
-            url: '/pages/login/login'
-          })
+          // 用户已登录但 token 失效，尝试刷新token
+          try {
+            const { useUserStore } = await import('../stores/user')
+            const userStore = useUserStore()
+            const refreshResult = await userStore.refreshTokenAction()
+            if (!refreshResult.success) {
+              // 刷新失败，清除登录信息并跳转登录页
+              console.log('Token 失效且刷新失败，清除登录信息并跳转登录页')
+              await userStore.logout()
+            } else {
+              // 刷新成功，重试原请求
+              console.log('Token 刷新成功')
+            }
+          } catch (error) {
+            console.error('刷新token失败:', error)
+            // 刷新失败，清除登录信息并跳转登录页
+            const { useUserStore } = await import('../stores/user')
+            const userStore = useUserStore()
+            await userStore.logout()
+          }
           return Promise.reject(new Error('未授权，请重新登录'))
         } else {
           // 用户未登录，这是正常的，不跳转登录页

@@ -122,6 +122,7 @@ import { ref } from 'vue'
 import { onLoad, onShow, onReady } from '@dcloudio/uni-app'
 import { useUserStore } from '../../stores/user'
 import { contentApi, likeApi, favoriteApi, userApi } from '../../api/request'
+import { checkLoginAndIntercept } from '../../utils/authGuard'
 
 const userStore = useUserStore()
 
@@ -322,13 +323,11 @@ const isFollowing = (userId) => {
 
 // 关注/取消关注
 const handleFollow = async (userId) => {
-  if (!userStore.isLoggedIn) {
-    uni.showToast({
-      title: '请先登录',
-      icon: 'none'
-    })
-    return
-  }
+  // 检查登录状态并拦截
+  const canProceed = await checkLoginAndIntercept('follow', () => {
+    handleFollow(userId)
+  })
+  if (!canProceed) return
 
   try {
     const user = userCache.value.get(userId)
@@ -358,13 +357,11 @@ const handleFollow = async (userId) => {
 
 // 点赞
 const handleLike = async (item) => {
-  if (!userStore.isLoggedIn) {
-    uni.showToast({
-      title: '请先登录',
-      icon: 'none'
-    })
-    return
-  }
+  // 检查登录状态并拦截
+  const canProceed = await checkLoginAndIntercept('like', () => {
+    handleLike(item)
+  })
+  if (!canProceed) return
 
   try {
     if (item.isLiked) {
@@ -387,13 +384,11 @@ const handleLike = async (item) => {
 
 // 收藏
 const handleFavorite = async (item) => {
-  if (!userStore.isLoggedIn) {
-    uni.showToast({
-      title: '请先登录',
-      icon: 'none'
-    })
-    return
-  }
+  // 检查登录状态并拦截
+  const canProceed = await checkLoginAndIntercept('favorite', () => {
+    handleFavorite(item)
+  })
+  if (!canProceed) return
 
   try {
     if (item.isFavorited) {

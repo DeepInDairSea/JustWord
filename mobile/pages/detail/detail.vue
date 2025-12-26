@@ -72,6 +72,7 @@ import { ref } from 'vue'
 import { useUserStore } from '../../stores/user'
 import { contentApi, likeApi, favoriteApi, userApi } from '../../api/request'
 import { onLoad } from '@dcloudio/uni-app'
+import { checkLoginAndIntercept } from '../../utils/authGuard'
 
 const userStore = useUserStore()
 
@@ -166,13 +167,11 @@ const loadContentDetail = async () => {
 }
 
 const handleLike = async () => {
-  if (!userStore.isLoggedIn) {
-    uni.showToast({
-      title: '请先登录',
-      icon: 'none'
-    })
-    return
-  }
+  // 检查登录状态并拦截
+  const canProceed = await checkLoginAndIntercept('like', () => {
+    handleLike()
+  })
+  if (!canProceed) return
   
   if (!content.value) return
   
@@ -196,13 +195,11 @@ const handleLike = async () => {
 }
 
 const handleFavorite = async () => {
-  if (!userStore.isLoggedIn) {
-    uni.showToast({
-      title: '请先登录',
-      icon: 'none'
-    })
-    return
-  }
+  // 检查登录状态并拦截
+  const canProceed = await checkLoginAndIntercept('favorite', () => {
+    handleFavorite()
+  })
+  if (!canProceed) return
   
   if (!content.value) return
   

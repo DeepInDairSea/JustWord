@@ -190,6 +190,7 @@ import { useUserStore } from '../../stores/user'
 import { userApi, contentApi, favoriteApi, likeApi } from '../../api/request'
 import { onLoad } from '@dcloudio/uni-app'
 import { batchGetUserInfoById, batchSaveUserInfoById } from '../../utils/userStorage'
+import { checkLoginAndIntercept } from '../../utils/authGuard'
 
 const userStore = useUserStore()
 
@@ -325,13 +326,11 @@ const switchTab = (tab) => {
 
 // 关注/取消关注
 const handleFollow = async () => {
-  if (!userStore.isLoggedIn) {
-    uni.showToast({
-      title: '请先登录',
-      icon: 'none'
-    })
-    return
-  }
+  // 检查登录状态并拦截
+  const canProceed = await checkLoginAndIntercept('follow', () => {
+    handleFollow()
+  })
+  if (!canProceed) return
 
   try {
     if (isFollowing.value) {

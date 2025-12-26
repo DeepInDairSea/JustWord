@@ -317,13 +317,12 @@ const loadActiveAuthors = async () => {
 
 // 操作处理
 const handleLike = async (item) => {
-  if (!userStore.isLoggedIn) {
-    uni.showToast({
-      title: '请先登录',
-      icon: 'none'
-    })
-    return
-  }
+  // 检查登录状态并拦截
+  const { checkLoginAndIntercept } = await import('../../utils/authGuard')
+  const canProceed = await checkLoginAndIntercept('like', () => {
+    handleLike(item)
+  })
+  if (!canProceed) return
 
   console.log('=== 点赞操作 ===')
   console.log('内容ID:', item.id)
@@ -357,13 +356,12 @@ const handleLike = async (item) => {
 }
 
 const handleFavorite = async (item) => {
-  if (!userStore.isLoggedIn) {
-    uni.showToast({
-      title: '请先登录',
-      icon: 'none'
-    })
-    return
-  }
+  // 检查登录状态并拦截
+  const { checkLoginAndIntercept } = await import('../../utils/authGuard')
+  const canProceed = await checkLoginAndIntercept('favorite', () => {
+    handleFavorite(item)
+  })
+  if (!canProceed) return
 
   console.log('=== 收藏操作 ===')
   console.log('内容ID:', item.id)

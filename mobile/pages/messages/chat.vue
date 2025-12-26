@@ -3,6 +3,7 @@
     <!-- 顶部导航栏 -->
     <view class="chat-header">
       <view class="header-left" @click="goBack">
+        <text class="back-text">‹</text>
       </view>
       <image 
         class="header-avatar" 
@@ -139,17 +140,12 @@
           maxlength="500"
           @focus="onInputFocus"
           @blur="onInputBlur"
+          @confirm="handleSend"
         />
       </view>
       <view class="input-right">
-        <view class="icon-btn" @click="showVoiceInput">
-          <image class="icon" src="/static/voice-icon.png" mode="aspectFit" />
-        </view>
-        <view class="icon-btn" @click="showEmoji">
-          <image class="icon" src="/static/emoji-icon.png" mode="aspectFit" />
-        </view>
-        <view class="icon-btn" @click="showMore">
-          <image class="icon" src="/static/plus-icon.png" mode="aspectFit" />
+        <view class="send-btn" @click="handleSend" :disabled="!inputText.trim() || sending">
+          <text class="send-text">发送</text>
         </view>
       </view>
     </view>
@@ -157,9 +153,11 @@
 </template>
 
 <script setup>
+import { ref, onMounted, onUnmounted, nextTick } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { useUserStore } from '../../stores/user'
 import { messageApi, userApi } from '../../api/request'
+import { checkLoginAndIntercept } from '../../utils/authGuard'
 import { 
   generateConversationId,
   restoreConversation,
@@ -273,7 +271,9 @@ const loadMessages = async () => {
 
     // 滚动到底部
     await nextTick()
+    setTimeout(() => {
       scrollToBottom()
+    }, 300)
   } catch (error) {
     console.error('加载消息失败:', error)
   } finally {
@@ -284,13 +284,13 @@ const loadMessages = async () => {
 // 发送消息
 const handleSend = async () => {
   if (!inputText.value.trim() || !otherUserId.value || !currentUserId.value) return
-  if (!userStore.isLoggedIn) {
-    uni.showToast({
-      title: '请先登录',
-      icon: 'none'
-    })
-    return
-  }
+  
+  // 检查登录状态并拦截
+  const canProceed = await checkLoginAndIntercept('sendMessage', () => {
+    // 登录成功后重新发送
+    handleSend()
+  })
+  if (!canProceed) return
 
   const content = inputText.value.trim()
   sending.value = true
@@ -579,12 +579,23 @@ onUnmounted(() => {
   position: sticky;
   top: 0;
   z-index: 100;
+  min-height: calc(88rpx + env(safe-area-inset-top));
 }
 
 .header-left {
   margin-right: 20rpx;
+  width: 60rpx;
+  height: 60rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
+.back-text {
+  font-size: 48rpx;
+  color: #333333;
+  line-height: 1;
+  font-weight: 300;
 }
 
 .header-avatar {
@@ -821,5 +832,20 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 16rpx;
+}
+
+.send-btn {
+  padding: 16rpx 32rpx;
+  background-color: #2563eb;
+  border-radius: 40rpx;
+  
+  &:disabled {
+    background-color: #cccccc;
+  }
+}
+
+.send-text {
+  font-size: 28rpx;
+  color: #ffffff;
 }
 </style>
