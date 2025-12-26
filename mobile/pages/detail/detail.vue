@@ -116,7 +116,7 @@
                   </view>
                   <view 
                     class="comment-action-btn"
-                    @click="showReplyInput(comment)"
+                    @click="showReplyInput(comment, null)"
                   >
                     <text class="action-icon-small">💬</text>
                     <text class="action-text-small">回复</text>
@@ -125,12 +125,13 @@
               </view>
             </view>
             
-            <!-- 子评论（默认显示前2条） -->
-            <view v-if="comment.replies && comment.replies.length > 0" class="replies-list">
+            <!-- 子评论（两级视觉层级，扁平化展示） -->
+            <view v-if="comment.visibleReplies && comment.visibleReplies.length > 0" class="replies-list">
               <view 
-                v-for="reply in (comment.showAllReplies ? comment.replies : comment.replies.slice(0, 2))" 
+                v-for="reply in comment.visibleReplies" 
                 :key="reply.id"
                 class="reply-item"
+                :class="{ 'reply-level-2': reply.level === 2, 'reply-level-3plus': reply.level > 2 }"
               >
                 <image 
                   class="reply-avatar" 
@@ -143,7 +144,12 @@
                     <text class="reply-author">{{ getUserName(reply.userId) }}</text>
                     <text class="reply-time">{{ formatTime(reply.createTime) }}</text>
                   </view>
-                  <text class="reply-text">{{ reply.text }}</text>
+                  <text class="reply-text">
+                    <text v-if="reply.level > 2 && reply.quotedUserName" class="reply-quoted-user">
+                      @{{ reply.quotedUserName }}
+                    </text>
+                    {{ reply.text }}
+                  </text>
                   <view class="reply-actions">
                     <view 
                       class="comment-action-btn"
@@ -153,34 +159,52 @@
                       <text class="action-icon-small">👍</text>
                       <text class="action-count-small">{{ reply.likeCount || 0 }}</text>
                     </view>
+                    <view 
+                      class="comment-action-btn"
+                      @click="showReplyInput(reply, comment)"
+                    >
+                      <text class="action-icon-small">💬</text>
+                      <text class="action-text-small">回复</text>
+                    </view>
                   </view>
                 </view>
               </view>
               
               <!-- 查看更多回复 -->
               <view 
-                v-if="comment.replies.length > 2 && !comment.showAllReplies"
+                v-if="comment.hasMoreReplies"
                 class="view-more-replies"
-                @click="loadAllReplies(comment)"
+                @click="loadMoreReplies(comment)"
               >
-                <text>查看更多回复 ({{ comment.replies.length - 2 }})</text>
+                <view v-if="comment.loadingReplies" class="loading-replies-icon">
+                  <text class="loading-icon">⟳</text>
+                </view>
+                <text>{{ comment.loadingReplies ? '加载中...' : `查看更多回复 (${comment.replyCount - comment.visibleReplies.length})` }}</text>
+              </view>
+              
+              <!-- 没有更多回复 -->
+              <view 
+                v-if="!comment.hasMoreReplies && comment.replyCount > 5"
+                class="no-more-replies"
+              >
+                <text>没有更多评论回复了...</text>
               </view>
             </view>
             
-            <!-- 回复输入框 -->
-            <view v-if="replyingTo === comment.id" class="reply-input-box">
-              <text class="reply-prefix">@{{ getUserName(comment.userId) }}</text>
+            <!-- 回复输入框（统一在评论底部） -->
+            <view v-if="replyingTo && (replyingTo === comment.id || (comment.allReplies && comment.allReplies.some(r => r.id === replyingTo)))" class="reply-input-box">
+              <text class="reply-prefix">@{{ replyingTo === comment.id ? getUserName(comment.userId) : getUserName(commentMap.value.get(replyingTo)?.userId) }}</text>
               <input 
                 class="reply-input-field" 
                 v-model="replyInputText"
                 placeholder="写下你的回复..."
                 maxlength="500"
-                @confirm="sendReply(comment)"
+                @confirm="sendReply(replyingTo === comment.id ? comment : commentMap.value.get(replyingTo))"
               />
               <view 
                 class="reply-send-btn" 
                 :class="{ disabled: !replyInputText?.trim() || sendingComment }"
-                @click="sendReply(comment)"
+                @click="sendReply(replyingTo === comment.id ? comment : commentMap.value.get(replyingTo))"
               >
                 <text>发送</text>
               </view>
@@ -227,7 +251,7 @@ const loading = ref(false)
 const userCache = ref(new Map())
 
 // 评论相关
-const comments = ref([])
+const comments = ref([]) // 扁平化的一级评论列表
 const commentPage = ref(1)
 const commentPageSize = ref(20) // 每页20条
 const hasMoreComments = ref(true)
@@ -235,8 +259,13 @@ const loadingComments = ref(false)
 const commentCount = ref(0)
 const commentInputText = ref('')
 const replyInputText = ref('')
-const replyingTo = ref(null)
+const replyingTo = ref(null) // 当前回复的评论ID
+const replyingToParent = ref(null) // 当前回复的父评论ID（用于三级+评论）
 const sendingComment = ref(false)
+
+// 评论映射表（用于快速查找）
+const commentMap = ref(new Map()) // id -> comment
+const commentChildrenMap = ref(new Map()) // parentId -> comment[]
 
 const getUserAvatar = (userId) => {
   if (!userId) return '/static/default-avatar.png'
@@ -402,6 +431,67 @@ const handleFavorite = async () => {
   }
 }
 
+// 扁平化评论数据，构建父子关系
+const flattenComments = (allComments) => {
+  // 重置映射表
+  commentMap.value.clear()
+  commentChildrenMap.value.clear()
+  
+  // 构建映射表
+  allComments.forEach(comment => {
+    commentMap.value.set(comment.id, comment)
+    
+    if (comment.parentId) {
+      if (!commentChildrenMap.value.has(comment.parentId)) {
+        commentChildrenMap.value.set(comment.parentId, [])
+      }
+      commentChildrenMap.value.get(comment.parentId).push(comment)
+    }
+  })
+  
+  // 分离一级评论和子评论
+  const level1Comments = allComments.filter(c => !c.parentId)
+  
+  // 为每个一级评论处理子评论
+  level1Comments.forEach(comment => {
+    comment.visibleReplies = [] // 可见的子评论（最多5条）
+    comment.allReplies = [] // 所有子评论（扁平化）
+    comment.replyCount = 0 // 子评论总数
+    comment.loadingReplies = false // 是否正在加载更多回复
+    comment.hasMoreReplies = false // 是否还有更多回复
+    comment.replyPage = 1 // 回复分页
+    
+    // 递归获取所有子评论（扁平化）
+    const getAllChildren = (parentId, level = 1) => {
+      const children = commentChildrenMap.value.get(parentId) || []
+      children.forEach(child => {
+        // 计算层级和引用用户
+        child.level = level
+        if (level > 1) {
+          // 三级及以上，需要找到被回复的用户
+          const parentComment = commentMap.value.get(child.parentId)
+          if (parentComment) {
+            child.quotedUserId = parentComment.userId
+            child.quotedUserName = getUserName(parentComment.userId)
+          }
+        }
+        comment.allReplies.push(child)
+        // 递归获取子评论的子评论
+        getAllChildren(child.id, level + 1)
+      })
+    }
+    
+    getAllChildren(comment.id)
+    comment.replyCount = comment.allReplies.length
+    
+    // 默认显示前5条
+    comment.visibleReplies = comment.allReplies.slice(0, 5)
+    comment.hasMoreReplies = comment.allReplies.length > 5
+  })
+  
+  return level1Comments
+}
+
 // 加载评论列表（分页，按热点排序）
 const loadComments = async (page = 1) => {
   if (!contentId.value || loadingComments.value) return
@@ -414,24 +504,38 @@ const loadComments = async (page = 1) => {
     const pageData = data?.records || data?.list || (Array.isArray(data) ? data : [])
     const total = data?.total || pageData.length
     
-    // 为每个评论加载前2条子评论
+    // 为每个一级评论加载所有子评论（扁平化）
     for (const comment of pageData) {
-      comment.replies = []
-      comment.showAllReplies = false
       comment.isLiked = false
+      comment.visibleReplies = []
+      comment.allReplies = []
+      comment.replyCount = 0
+      comment.loadingReplies = false
+      comment.hasMoreReplies = false
+      comment.replyPage = 1
       
-      // 加载前2条子评论
+      // 加载所有子评论（扁平化）
       try {
-        const repliesResponse = await commentApi.getReplies(comment.id, 2)
+        const repliesResponse = await commentApi.getRepliesPage(comment.id, 1, 1000) // 获取所有回复
         const repliesData = repliesResponse.data?.data || repliesResponse.data
-        comment.replies = Array.isArray(repliesData) ? repliesData : []
+        const allReplies = repliesData?.records || repliesData?.list || (Array.isArray(repliesData) ? repliesData : [])
+        
+        // 扁平化处理
+        const allCommentsFlat = [comment, ...allReplies]
+        const flattened = flattenComments(allCommentsFlat)
+        
+        // 找到当前评论并更新
+        const updatedComment = flattened.find(c => c.id === comment.id)
+        if (updatedComment) {
+          Object.assign(comment, updatedComment)
+        }
         
         // 检查子评论点赞状态
-        if (userStore.isLoggedIn && comment.replies.length > 0) {
-          const replyIds = comment.replies.map(r => r.id)
+        if (userStore.isLoggedIn && comment.allReplies.length > 0) {
+          const replyIds = comment.allReplies.map(r => r.id)
           const likedResponse = await commentApi.batchCheckLiked(replyIds)
           const likedMap = likedResponse.data?.data || {}
-          comment.replies.forEach(reply => {
+          comment.allReplies.forEach(reply => {
             reply.isLiked = !!likedMap[reply.id]
           })
         }
@@ -484,33 +588,36 @@ const loadMoreComments = () => {
   loadComments(commentPage.value + 1)
 }
 
-// 加载所有子评论
-const loadAllReplies = async (comment) => {
-  if (comment.showAllReplies) return
+// 加载更多回复（每次加载30条）
+const loadMoreReplies = async (comment) => {
+  if (comment.loadingReplies || !comment.hasMoreReplies) return
+  
+  comment.loadingReplies = true
   
   try {
-    const response = await commentApi.getRepliesPage(comment.id, 1, 1000) // 获取所有回复
-    const data = response.data?.data || response.data
-    const repliesData = data?.records || data?.list || (Array.isArray(data) ? data : [])
+    const currentCount = comment.visibleReplies.length
+    const nextBatch = comment.allReplies.slice(currentCount, currentCount + 30)
     
-    comment.replies = repliesData
-    comment.showAllReplies = true
+    comment.visibleReplies = [...comment.visibleReplies, ...nextBatch]
+    comment.hasMoreReplies = comment.visibleReplies.length < comment.allReplies.length
     
-    // 检查点赞状态
-    if (userStore.isLoggedIn && comment.replies.length > 0) {
-      const replyIds = comment.replies.map(r => r.id)
+    // 检查新加载的回复点赞状态
+    if (userStore.isLoggedIn && nextBatch.length > 0) {
+      const replyIds = nextBatch.map(r => r.id)
       const likedResponse = await commentApi.batchCheckLiked(replyIds)
       const likedMap = likedResponse.data?.data || {}
-      comment.replies.forEach(reply => {
+      nextBatch.forEach(reply => {
         reply.isLiked = !!likedMap[reply.id]
       })
     }
   } catch (error) {
-    console.error('加载所有回复失败:', error)
+    console.error('加载更多回复失败:', error)
     uni.showToast({
       title: '加载回复失败',
       icon: 'none'
     })
+  } finally {
+    comment.loadingReplies = false
   }
 }
 
@@ -555,37 +662,66 @@ const sendComment = async () => {
 }
 
 // 显示回复输入框
-const showReplyInput = async (comment) => {
+const showReplyInput = async (comment, parentComment = null) => {
   const canProceed = await checkLoginAndIntercept('comment', () => {
-    showReplyInput(comment)
+    showReplyInput(comment, parentComment)
   })
   if (!canProceed) return
   
   replyingTo.value = comment.id
+  replyingToParent.value = parentComment ? parentComment.id : null
   replyInputText.value = ''
 }
 
 // 发送回复
-const sendReply = async (parentComment) => {
+const sendReply = async (targetComment) => {
   const text = replyInputText.value?.trim()
-  if (!text || !contentId.value || !parentComment.id) return
+  if (!text || !contentId.value || !targetComment.id) return
   
   sendingComment.value = true
   
   try {
-    const response = await commentApi.addComment(contentId.value, text, parentComment.id)
+    // 确定父评论ID：如果回复的是子评论，则使用子评论的ID；否则使用一级评论的ID
+    const parentId = replyingToParent.value || targetComment.id
+    
+    const response = await commentApi.addComment(contentId.value, text, parentId)
     const newReply = response.data?.data || response.data
     
-    // 添加到父评论的回复列表
-    if (!parentComment.replies) {
-      parentComment.replies = []
+    // 找到对应的一级评论
+    const level1Comment = comments.value.find(c => {
+      if (c.id === targetComment.id) return true
+      return c.allReplies.some(r => r.id === targetComment.id)
+    })
+    
+    if (level1Comment) {
+      // 设置新回复的属性
+      newReply.isLiked = false
+      newReply.level = targetComment.level ? targetComment.level + 1 : 2
+      newReply.quotedUserId = targetComment.userId
+      newReply.quotedUserName = getUserName(targetComment.userId)
+      
+      // 添加到所有回复列表
+      level1Comment.allReplies.push(newReply)
+      level1Comment.replyCount = level1Comment.allReplies.length
+      
+      // 如果当前可见回复少于5条，自动添加到可见列表
+      if (level1Comment.visibleReplies.length < 5) {
+        level1Comment.visibleReplies.push(newReply)
+      }
+      
+      level1Comment.hasMoreReplies = level1Comment.visibleReplies.length < level1Comment.allReplies.length
+      
+      // 更新映射表
+      commentMap.value.set(newReply.id, newReply)
+      if (!commentChildrenMap.value.has(parentId)) {
+        commentChildrenMap.value.set(parentId, [])
+      }
+      commentChildrenMap.value.get(parentId).push(newReply)
     }
-    newReply.isLiked = false
-    parentComment.replies.push(newReply)
-    parentComment.showAllReplies = true // 展开显示所有回复
     
     replyInputText.value = ''
     replyingTo.value = null
+    replyingToParent.value = null
     commentCount.value = (commentCount.value || 0) + 1
     
     uni.showToast({
@@ -606,6 +742,7 @@ const sendReply = async (parentComment) => {
 // 取消回复
 const cancelReply = () => {
   replyingTo.value = null
+  replyingToParent.value = null
   replyInputText.value = ''
 }
 
@@ -870,6 +1007,360 @@ onLoad((options) => {
   padding: 60rpx 0;
   color: #999;
   font-size: 28rpx;
+}
+
+// 评论输入框
+.comment-input-box {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 16rpx 0;
+  margin-bottom: 24rpx;
+  border-bottom: 1rpx solid #f0f0f0;
+}
+
+.comment-input-avatar {
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.comment-input-field {
+  flex: 1;
+  height: 64rpx;
+  background-color: #f5f5f5;
+  border-radius: 32rpx;
+  padding: 0 24rpx;
+  font-size: 28rpx;
+  color: #333333;
+}
+
+.comment-send-btn {
+  padding: 12rpx 24rpx;
+  background-color: #2563eb;
+  border-radius: 32rpx;
+  color: #ffffff;
+  font-size: 26rpx;
+  cursor: pointer;
+  
+  &:active {
+    background-color: #1d4ed8;
+  }
+  
+  &.disabled {
+    background-color: #cccccc;
+    cursor: not-allowed;
+  }
+}
+
+// 评论列表
+.comments-list {
+  margin-top: 16rpx;
+}
+
+.comment-item {
+  margin-bottom: 32rpx;
+  padding-bottom: 24rpx;
+  border-bottom: 1rpx solid #f0f0f0;
+  
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.comment-main {
+  display: flex;
+  gap: 12rpx;
+}
+
+.comment-avatar {
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 50%;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.comment-content {
+  flex: 1;
+}
+
+.comment-header {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-bottom: 8rpx;
+}
+
+.comment-author {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #333333;
+}
+
+.comment-time {
+  font-size: 24rpx;
+  color: #999999;
+}
+
+.comment-text {
+  font-size: 28rpx;
+  line-height: 1.6;
+  color: #666666;
+  margin-bottom: 12rpx;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.comment-actions {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+}
+
+.comment-action-btn {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  cursor: pointer;
+  
+  &:active {
+    opacity: 0.7;
+  }
+  
+  &.active {
+    .action-icon-small {
+      opacity: 1;
+    }
+    .action-count-small {
+      color: #2563eb;
+      font-weight: 600;
+    }
+  }
+}
+
+.action-icon-small {
+  font-size: 24rpx;
+  opacity: 0.7;
+}
+
+.action-count-small {
+  font-size: 24rpx;
+  color: #666666;
+}
+
+.action-text-small {
+  font-size: 24rpx;
+  color: #666666;
+}
+
+// 子评论
+.replies-list {
+  margin-left: 68rpx; // 56rpx头像 + 12rpx间距
+  margin-top: 16rpx;
+  padding-left: 16rpx;
+  border-left: 2rpx solid #f0f0f0;
+}
+
+.reply-item {
+  display: flex;
+  gap: 12rpx;
+  margin-bottom: 16rpx;
+  
+  &.reply-level-2 {
+    // 二级评论：字体略小，颜色稍浅
+    .reply-text {
+      font-size: 24rpx;
+      color: #666666;
+    }
+    .reply-author {
+      font-size: 24rpx;
+    }
+  }
+  
+  &.reply-level-3plus {
+    // 三级及以上：与二级同级展示
+    .reply-text {
+      font-size: 24rpx;
+      color: #666666;
+    }
+    .reply-author {
+      font-size: 24rpx;
+    }
+  }
+}
+
+.reply-avatar {
+  width: 48rpx;
+  height: 48rpx;
+  border-radius: 50%;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.reply-content {
+  flex: 1;
+}
+
+.reply-header {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-bottom: 6rpx;
+}
+
+.reply-author {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #333333;
+}
+
+.reply-time {
+  font-size: 22rpx;
+  color: #999999;
+}
+
+.reply-text {
+  font-size: 26rpx;
+  line-height: 1.6;
+  color: #666666;
+  margin-bottom: 8rpx;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.reply-quoted-user {
+  color: #2563eb;
+  font-weight: 600;
+  margin-right: 8rpx;
+}
+
+.reply-actions {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-top: 8rpx;
+}
+
+.view-more-replies {
+  margin-top: 12rpx;
+  padding: 8rpx 0;
+  color: #2563eb;
+  font-size: 24rpx;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  
+  &:active {
+    opacity: 0.7;
+  }
+}
+
+.loading-replies-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.loading-icon {
+  font-size: 20rpx;
+  animation: rotate 1s linear infinite;
+}
+
+@keyframes rotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.no-more-replies {
+  margin-top: 12rpx;
+  padding: 8rpx 0;
+  color: #999999;
+  font-size: 24rpx;
+  text-align: center;
+}
+
+// 回复输入框
+.reply-input-box {
+  margin-left: 68rpx;
+  margin-top: 12rpx;
+  padding: 12rpx;
+  background-color: #f8f8f8;
+  border-radius: 8rpx;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  flex-wrap: wrap;
+}
+
+.reply-prefix {
+  font-size: 26rpx;
+  color: #2563eb;
+  font-weight: 600;
+}
+
+.reply-input-field {
+  flex: 1;
+  min-width: 200rpx;
+  height: 56rpx;
+  background-color: #ffffff;
+  border-radius: 28rpx;
+  padding: 0 20rpx;
+  font-size: 26rpx;
+  color: #333333;
+}
+
+.reply-send-btn {
+  padding: 10rpx 20rpx;
+  background-color: #2563eb;
+  border-radius: 28rpx;
+  color: #ffffff;
+  font-size: 24rpx;
+  cursor: pointer;
+  
+  &:active {
+    background-color: #1d4ed8;
+  }
+  
+  &.disabled {
+    background-color: #cccccc;
+    cursor: not-allowed;
+  }
+}
+
+.reply-cancel {
+  font-size: 24rpx;
+  color: #999999;
+  cursor: pointer;
+  
+  &:active {
+    opacity: 0.7;
+  }
+}
+
+.load-more-comments {
+  text-align: center;
+  padding: 20rpx;
+  color: #2563eb;
+  font-size: 26rpx;
+  cursor: pointer;
+  
+  &:active {
+    opacity: 0.7;
+  }
+}
+
+.loading-comments {
+  text-align: center;
+  padding: 20rpx;
+  color: #999999;
+  font-size: 26rpx;
 }
 </style>
 
