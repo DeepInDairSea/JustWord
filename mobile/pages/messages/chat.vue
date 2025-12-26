@@ -3,13 +3,11 @@
     <!-- 顶部导航栏 -->
     <view class="chat-header">
       <view class="header-left" @click="goBack">
-        <text class="back-text">‹</text>
       </view>
       <image 
         class="header-avatar" 
         :src="getUserAvatar(otherUserId)" 
         mode="aspectFill"
-        @click="goToUserProfile"
       />
       <text class="header-name">{{ getUserName(otherUserId) }}</text>
       <view class="header-right">
@@ -144,9 +142,6 @@
         />
       </view>
       <view class="input-right">
-        <view class="send-btn" @click="handleSend" :disabled="!inputText.trim() || sending">
-          <text class="send-text">发送</text>
-        </view>
         <view class="icon-btn" @click="showVoiceInput">
           <image class="icon" src="/static/voice-icon.png" mode="aspectFit" />
         </view>
@@ -162,7 +157,6 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { useUserStore } from '../../stores/user'
 import { messageApi, userApi } from '../../api/request'
@@ -279,9 +273,7 @@ const loadMessages = async () => {
 
     // 滚动到底部
     await nextTick()
-    setTimeout(() => {
       scrollToBottom()
-    }, 300)
   } catch (error) {
     console.error('加载消息失败:', error)
   } finally {
@@ -436,14 +428,6 @@ const goBack = () => {
   uni.navigateBack()
 }
 
-// 跳转到用户主页
-const goToUserProfile = () => {
-  if (!otherUserId.value) return
-  uni.navigateTo({
-    url: `/pages/user-center/user-center?userId=${otherUserId.value}`
-  })
-}
-
 // 视频通话
 const startVideoCall = () => {
   uni.showToast({
@@ -595,18 +579,12 @@ onUnmounted(() => {
   position: sticky;
   top: 0;
   z-index: 100;
-  min-height: calc(88rpx + env(safe-area-inset-top));
 }
 
 .header-left {
   margin-right: 20rpx;
 }
 
-.back-text {
-  font-size: 48rpx;
-  color: #333333;
-  line-height: 1;
-  font-weight: 300;
 }
 
 .header-avatar {
@@ -843,20 +821,5 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 16rpx;
-}
-
-.send-btn {
-  padding: 16rpx 32rpx;
-  background-color: #2563eb;
-  border-radius: 40rpx;
-  
-  &:disabled {
-    background-color: #cccccc;
-  }
-}
-
-.send-text {
-  font-size: 28rpx;
-  color: #ffffff;
 }
 </style>
