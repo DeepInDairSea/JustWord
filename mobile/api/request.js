@@ -134,6 +134,40 @@ export const favoriteApi = {
   }
 }
 
+// 评论相关
+export const commentApi = {
+  addComment: (contentId, text, parentId = null) => {
+    return request.post('/comment/add', { contentId, text, parentId })
+  },
+  deleteComment: (commentId) => {
+    return request.delete(`/comment/${commentId}`)
+  },
+  getComments: (contentId, page = 1, size = 10) => {
+    return request.get('/comment/list', { contentId, page, size })
+  },
+  getLatestComments: (contentId, limit = 2) => {
+    return request.get('/comment/latest', { contentId, limit })
+  },
+  getReplies: (parentId, page = 1, size = 10) => {
+    return request.get('/comment/replies', { parentId, page, size })
+  },
+  likeComment: (commentId) => {
+    return request.post(`/comment/${commentId}/like`)
+  },
+  unlikeComment: (commentId) => {
+    return request.post(`/comment/${commentId}/unlike`)
+  },
+  batchCheckLiked: (commentIds) => {
+    return request.post('/comment/batch-check-liked', { commentIds })
+  },
+  getCommentCount: (contentId) => {
+    return request.get('/comment/count', { contentId })
+  },
+  batchGetCommentCount: (contentIds) => {
+    return request.post('/comment/batch-count', { contentIds })
+  }
+}
+
 // 消息相关
 export const messageApi = {
   sendMessage: (data) => {
