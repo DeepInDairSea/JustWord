@@ -175,6 +175,81 @@ export const trendApi = {
   }
 }
 
+// 评论相关
+export const commentApi = {
+  addComment: (contentId, text, parentId = null) => {
+    // 确保参数名称与后端匹配
+    return request.post('/comment/add', { 
+      contentId: contentId, 
+      text: text, 
+      parentId: parentId 
+    })
+  },
+  deleteComment: (commentId) => {
+    return request.delete(`/comment/${commentId}`)
+  },
+  getComments: (contentId, page = 1, size = 10) => {
+    // 确保参数名称与后端匹配
+    return request.get('/comment/list', { 
+      contentId: contentId, 
+      page: page, 
+      size: size 
+    })
+  },
+  getLatestComments: (contentId, limit = 2) => {
+    // 确保参数名称与后端匹配
+    return request.get('/comment/latest', { 
+      contentId: contentId, 
+      limit: limit 
+    })
+  },
+  getHotComments: (contentId, count = 2) => {
+    // 获取热点评论（用于首页预览）
+    return request.get('/comment/hot-comments', { 
+      contentId: contentId, 
+      count: count 
+    })
+  },
+  getReplies: (commentId, size = 2) => {
+    // 获取评论的回复列表（前N条，用于详情页）
+    return request.get(`/comment/${commentId}/replies`, { 
+      size: size 
+    })
+  },
+  getRepliesPage: (parentId, page = 1, size = 10) => {
+    // 获取评论的回复列表（分页）
+    return request.get('/comment/replies', { 
+      parentId: parentId, 
+      page: page, 
+      size: size 
+    })
+  },
+  likeComment: (commentId) => {
+    return request.post(`/comment/${commentId}/like`)
+  },
+  unlikeComment: (commentId) => {
+    return request.post(`/comment/${commentId}/unlike`)
+  },
+  batchCheckLiked: (commentIds) => {
+    // 确保参数名称与后端匹配
+    return request.post('/comment/batch-check-liked', { 
+      commentIds: commentIds 
+    })
+  },
+  getCommentCount: (contentId) => {
+    // 确保参数名称与后端匹配
+    return request.get('/comment/count', { 
+      contentId: contentId 
+    })
+  },
+  batchGetCommentCount: (contentIds) => {
+    // 确保参数名称与后端匹配
+    return request.post('/comment/batch-count', { 
+      contentIds: contentIds 
+    })
+  }
+}
+
 export default {
   auth: authApi,
   user: userApi,
@@ -182,7 +257,8 @@ export default {
   like: likeApi,
   favorite: favoriteApi,
   message: messageApi,
-  trend: trendApi
+  trend: trendApi,
+  comment: commentApi
 }
 
 

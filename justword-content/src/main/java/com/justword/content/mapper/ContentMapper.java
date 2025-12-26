@@ -25,6 +25,30 @@ public interface ContentMapper extends BaseMapper<Content> {
             "</foreach>" +
             "</script>")
     void batchIncrementViewCount(@Param("contentIds") List<Long> contentIds);
+    
+    /**
+     * 增量更新点赞数（只更新like_count字段，避免更新其他字段）
+     * @param contentId 内容ID
+     * @param increment 增量（正数表示增加，负数表示减少）
+     */
+    @Update("UPDATE content SET like_count = COALESCE(like_count, 0) + #{increment}, update_time = NOW() WHERE id = #{contentId}")
+    void incrementLikeCount(@Param("contentId") Long contentId, @Param("increment") Integer increment);
+    
+    /**
+     * 增量更新评论数（只更新comment_count字段）
+     * @param contentId 内容ID
+     * @param increment 增量（正数表示增加，负数表示减少）
+     */
+    @Update("UPDATE content SET comment_count = COALESCE(comment_count, 0) + #{increment}, update_time = NOW() WHERE id = #{contentId}")
+    void incrementCommentCount(@Param("contentId") Long contentId, @Param("increment") Integer increment);
+    
+    /**
+     * 增量更新收藏数（只更新favorite_count字段）
+     * @param contentId 内容ID
+     * @param increment 增量（正数表示增加，负数表示减少）
+     */
+    @Update("UPDATE content SET favorite_count = COALESCE(favorite_count, 0) + #{increment}, update_time = NOW() WHERE id = #{contentId}")
+    void incrementFavoriteCount(@Param("contentId") Long contentId, @Param("increment") Integer increment);
 }
 
 

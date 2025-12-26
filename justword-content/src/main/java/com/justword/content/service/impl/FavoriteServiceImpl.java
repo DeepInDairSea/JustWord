@@ -76,6 +76,10 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteMapper, UserContent
         userContent.setCreateTime(LocalDateTime.now());
         favoriteMapper.insert(userContent);
         
+        // 异步更新Content的favoriteCount（只更新favorite_count字段，不更新其他字段）
+        // 使用增量更新，避免更新所有字段
+        contentMapper.incrementFavoriteCount(contentId, 1);
+        
         // 通过 RabbitMQ 异步更新内容作者的统计数据（增量更新）
         sendStatisticsIncrementMessage(content.getUserId(), "FAVORITE_COUNT", 1);
         // 更新用户的"我的收藏"统计（增量更新）
@@ -104,6 +108,10 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteMapper, UserContent
         
         // 删除该用户对该内容的所有收藏记录，避免历史重复数据残留
         favoriteMapper.delete(queryWrapper);
+        
+        // 异步更新Content的favoriteCount（只更新favorite_count字段，不更新其他字段）
+        // 使用增量更新，避免更新所有字段
+        contentMapper.incrementFavoriteCount(contentId, -1);
         
         // 通过 RabbitMQ 异步更新内容作者的统计数据（增量更新）
         if (content != null) {

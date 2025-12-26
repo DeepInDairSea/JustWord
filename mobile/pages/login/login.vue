@@ -636,6 +636,23 @@ const goToRegister = () => {
   margin-top: 40rpx;
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   
+  // 确保文字四周对齐（完全居中）
+  display: flex;
+  align-items: center; // 垂直居中
+  justify-content: center; // 水平居中
+  padding: 0; // 移除所有内边距
+  line-height: 1; // 行高设为1，避免文字上下偏移
+  box-sizing: border-box;
+  
+  // 移除按钮默认样式
+  &::after {
+    border: none;
+  }
+  
+  // 确保按钮内文字完全居中（包括上下边界）
+  // 通过 flex 布局的 align-items: center 已经实现垂直居中
+  // 但需要确保没有其他样式影响
+  
   &:active {
     background-color: #1D4ED8;
   }

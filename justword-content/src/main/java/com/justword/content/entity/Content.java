@@ -25,6 +25,10 @@ public class Content {
     
     private Integer viewCount;
     
+    private Integer commentCount;
+    
+    private Integer favoriteCount;
+    
     private LocalDateTime createTime;
     
     private LocalDateTime updateTime;

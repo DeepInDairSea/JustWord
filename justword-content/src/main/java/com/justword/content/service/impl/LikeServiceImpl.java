@@ -75,9 +75,11 @@ public class LikeServiceImpl extends ServiceImpl<UserLikeMapper, UserLike> imple
         userLike.setCreateTime(LocalDateTime.now());
         userLikeMapper.insert(userLike);
         
-        content.setLikeCount((content.getLikeCount() == null ? 0 : content.getLikeCount()) + 1);
-        contentMapper.updateById(content);
+        // 异步更新Content的likeCount（只更新likeCount字段，不更新其他字段）
+        // 使用增量更新，避免更新所有字段
+        contentMapper.incrementLikeCount(contentId, 1);
         
+        // 通过 RabbitMQ 异步更新ES索引
         rabbitTemplate.convertAndSend(
                 RabbitMqConstantsInterface.ES_SYNC_EXCHANGE_NAME,
                 RabbitMqConstantsInterface.ES_SYNC_ROUTING_KEY,
@@ -108,12 +110,14 @@ public class LikeServiceImpl extends ServiceImpl<UserLikeMapper, UserLike> imple
         }
         userLikeMapper.deleteById(userLike.getId());
         
+        // 异步更新Content的likeCount（只更新likeCount字段，不更新其他字段）
+        // 使用增量更新，避免更新所有字段
+        contentMapper.incrementLikeCount(contentId, -1);
+        
+        // 获取内容信息，用于更新统计数据
         Content content = contentMapper.selectById(contentId);
         if (content != null) {
-            int currentCount = content.getLikeCount() == null ? 0 : content.getLikeCount();
-            content.setLikeCount(Math.max(0, currentCount - 1));
-            contentMapper.updateById(content);
-            
+            // 通过 RabbitMQ 异步更新ES索引
             rabbitTemplate.convertAndSend(
                     RabbitMqConstantsInterface.ES_SYNC_EXCHANGE_NAME,
                     RabbitMqConstantsInterface.ES_SYNC_ROUTING_KEY,

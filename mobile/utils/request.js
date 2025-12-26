@@ -263,17 +263,36 @@ const errorHandler = (error) => {
   uni.hideLoading()
   
   let message = '网络请求失败'
-  if (error.message) {
+  let showToast = true
+  
+  // 根据错误类型提供更友好的提示
+  if (error.errMsg) {
+    if (error.errMsg.includes('abort') || error.errMsg.includes('fail abort')) {
+      message = '网络连接中断，请检查网络后重试'
+    } else if (error.errMsg.includes('timeout')) {
+      message = '请求超时，请稍后重试'
+    } else if (error.errMsg.includes('fail')) {
+      message = '网络请求失败，请检查网络连接'
+    } else {
+      message = error.errMsg
+    }
+  } else if (error.message) {
     message = error.message
-  } else if (error.errMsg) {
-    message = error.errMsg
+  }
+  
+  // 对于网络错误，不显示toast，避免频繁弹窗
+  if (error.statusCode === -1 || (error.errMsg && error.errMsg.includes('abort'))) {
+    // 网络错误不显示toast，由调用方决定是否显示
+    showToast = false
   }
 
-  uni.showToast({
-    title: message,
-    icon: 'none',
-    duration: 2000
-  })
+  if (showToast) {
+    uni.showToast({
+      title: message.length > 20 ? '网络请求失败' : message,
+      icon: 'none',
+      duration: 2000
+    })
+  }
 
   return Promise.reject(error)
 }
@@ -348,9 +367,12 @@ const request = (options = {}) => {
         'Content-Type': 'application/json',
         ...options.header
       },
-      timeout: options.timeout || 10000,
+      timeout: options.timeout || 30000, // 增加超时时间到30秒
       loading: options.loading,
-      loadingText: options.loadingText
+      loadingText: options.loadingText,
+      // 添加重试配置
+      enableHttp2: false,
+      sslVerify: false // 开发环境可以关闭SSL验证
     }
 
     // 请求拦截
@@ -362,18 +384,37 @@ const request = (options = {}) => {
       return reject(error)
     }
 
-    // 发送请求
-    uni.request({
-      ...finalConfig,
-      success: (response) => {
-        responseInterceptor(response)
-          .then(resolve)
-          .catch(reject)
-      },
-      fail: (error) => {
-        errorHandler(error).catch(reject)
-      }
-    })
+    // 发送请求（带重试机制）
+    const sendRequest = (retryCount = 0) => {
+      uni.request({
+        ...finalConfig,
+        success: (response) => {
+          responseInterceptor(response)
+            .then(resolve)
+            .catch(reject)
+        },
+        fail: (error) => {
+          // 如果是网络错误且重试次数未达到上限，则重试
+          const isNetworkError = error.errMsg && (
+            error.errMsg.includes('fail') || 
+            error.errMsg.includes('abort') ||
+            error.errMsg.includes('timeout') ||
+            error.statusCode === -1
+          )
+          
+          if (isNetworkError && retryCount < 2) {
+            console.log(`请求失败，正在重试 (${retryCount + 1}/2):`, finalConfig.url)
+            setTimeout(() => {
+              sendRequest(retryCount + 1)
+            }, 1000 * (retryCount + 1)) // 递增延迟：1秒、2秒
+          } else {
+            errorHandler(error).catch(reject)
+          }
+        }
+      })
+    }
+    
+    sendRequest()
   })
 }
 

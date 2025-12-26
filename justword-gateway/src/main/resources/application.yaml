@@ -37,6 +37,12 @@ spring:
 #            - Path=/api/content/**
 #          filters:
 #            - StripPrefix=1
+#        - id: justword-comment
+#          uri: lb://justword-content
+#          predicates:
+#            - Path=/api/comment/**
+#          filters:
+#            - StripPrefix=1
 #      globalcors:
 #        cors-configurations:
 #          '[/**]':

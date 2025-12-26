@@ -165,28 +165,43 @@
 
           <!-- 展开的评论列表 -->
           <view v-if="item.commentsExpanded" class="comments-expanded">
-            <!-- 评论输入框 -->
-            <view class="comment-input-inline">
-              <image 
-                class="comment-input-avatar" 
-                :src="userStore.user?.avatar || '/static/default-avatar.png'" 
-                mode="aspectFill"
-              />
-              <input 
-                class="comment-input-field" 
-                v-model="item.commentInputText"
-                placeholder="写下你的评论..."
-                maxlength="500"
-                @focus="handleCommentInputFocus(item)"
-                @blur="handleCommentInputBlur"
-                @confirm="sendComment(item)"
-              />
+            <!-- 评论输入框（全局唯一，带展开动画） -->
+            <view 
+              v-if="item.showCommentInput && userStore.isLoggedIn"
+              class="comment-input-wrapper"
+              :class="{ 'expanded': item.showCommentInput }"
+            >
               <view 
-                class="comment-send-inline" 
-                :class="{ disabled: !item.commentInputText?.trim() || sendingComment }"
-                @click.stop="sendComment(item)"
+                class="comment-input-inline"
+                :style="{ transform: `translateY(${commentInputOffset}px)` }"
               >
-                <text>发送</text>
+                <image 
+                  class="comment-input-avatar" 
+                  :src="userStore.user?.avatar || '/static/default-avatar.png'" 
+                  mode="aspectFill"
+                />
+                <input 
+                  class="comment-input-field" 
+                  v-model="item.commentInputText"
+                  placeholder="说点什么…"
+                  maxlength="500"
+                  @focus="handleCommentInputFocus(item)"
+                  @blur="handleCommentInputBlur"
+                  @confirm="sendComment(item)"
+                />
+                <view 
+                  class="comment-send-inline" 
+                  :class="{ disabled: !item.commentInputText?.trim() || sendingComment }"
+                  @click.stop="sendComment(item)"
+                >
+                  <text>发送</text>
+                </view>
+                <view 
+                  class="comment-cancel-inline"
+                  @click.stop="cancelComment(item)"
+                >
+                  <text>取消</text>
+                </view>
               </view>
             </view>
 
@@ -421,6 +436,7 @@ const loadContent = async (reset = false) => {
       item.isExpanded = false
       item.commentsExpanded = false
       item.commentInputText = ''
+      item.showCommentInput = false
       item.replyingTo = null
       item.replyInputText = ''
       item.latestComments = []
@@ -474,23 +490,44 @@ const loadContent = async (reset = false) => {
     console.error('错误信息:', error)
     console.error('错误详情:', {
       message: error.message,
+      errMsg: error.errMsg,
       response: error.response,
       data: error.data
     })
     
     // 保存错误信息用于显示
-    errorMsg.value = error.message || '加载失败'
-    if (error.response) {
-      errorMsg.value += ` (状态码: ${error.response.statusCode})`
-    } else if (error.errMsg) {
-      errorMsg.value = error.errMsg
+    let errorMessage = '加载失败'
+    if (error.errMsg) {
+      if (error.errMsg.includes('abort') || error.errMsg.includes('fail abort')) {
+        errorMessage = '网络连接中断，请检查网络后重试'
+      } else if (error.errMsg.includes('timeout')) {
+        errorMessage = '请求超时，请稍后重试'
+      } else if (error.errMsg.includes('fail')) {
+        errorMessage = '网络请求失败，请检查网络连接'
+      } else {
+        errorMessage = error.errMsg
+      }
+    } else if (error.message) {
+      errorMessage = error.message
     }
     
-    uni.showToast({
-      title: error.message || '加载失败',
-      icon: 'none',
-      duration: 3000
-    })
+    errorMsg.value = errorMessage
+    
+    // 对于网络错误，显示友好的提示
+    if (error.statusCode === -1 || (error.errMsg && error.errMsg.includes('abort'))) {
+      uni.showModal({
+        title: '网络错误',
+        content: '无法连接到服务器，请检查：\n1. 网络连接是否正常\n2. 服务器是否运行\n3. IP地址是否正确',
+        showCancel: false,
+        confirmText: '知道了'
+      })
+    } else {
+      uni.showToast({
+        title: errorMessage.length > 20 ? '加载失败' : errorMessage,
+        icon: 'none',
+        duration: 3000
+      })
+    }
   } finally {
     loading.value = false
     refreshing.value = false
@@ -611,7 +648,7 @@ const handleFollow = async (userId) => {
   }
 }
 
-// 点赞
+// 点赞（乐观更新）
 const handleLike = async (item) => {
   // 检查登录状态并拦截
   const canProceed = await checkLoginAndIntercept('like', () => {
@@ -619,26 +656,37 @@ const handleLike = async (item) => {
   })
   if (!canProceed) return
 
+  // 乐观更新：立即更新UI
+  const wasLiked = item.isLiked
+  const oldLikeCount = item.likeCount || 0
+  
+  item.isLiked = !wasLiked
+  item.likeCount = wasLiked 
+    ? Math.max(0, oldLikeCount - 1)
+    : oldLikeCount + 1
+
   try {
-    if (item.isLiked) {
+    // 发送请求到后端
+    if (wasLiked) {
       await likeApi.unlikeContent(item.id)
-      item.isLiked = false
-      item.likeCount = Math.max(0, (item.likeCount || 0) - 1)
     } else {
       await likeApi.likeContent(item.id)
-      item.isLiked = true
-      item.likeCount = (item.likeCount || 0) + 1
     }
+    // 请求成功，UI已经更新，无需额外操作
   } catch (error) {
     console.error('点赞失败:', error)
+    // 回滚乐观更新
+    item.isLiked = wasLiked
+    item.likeCount = oldLikeCount
+    
     uni.showToast({
-      title: '操作失败',
+      title: '操作失败，请重试',
       icon: 'none'
     })
   }
 }
 
-// 收藏
+// 收藏（乐观更新）
 const handleFavorite = async (item) => {
   // 检查登录状态并拦截
   const canProceed = await checkLoginAndIntercept('favorite', () => {
@@ -646,20 +694,31 @@ const handleFavorite = async (item) => {
   })
   if (!canProceed) return
 
+  // 乐观更新：立即更新UI
+  const wasFavorited = item.isFavorited
+  const oldFavoriteCount = item.favoriteCount || 0
+  
+  item.isFavorited = !wasFavorited
+  item.favoriteCount = wasFavorited 
+    ? Math.max(0, oldFavoriteCount - 1)
+    : oldFavoriteCount + 1
+
   try {
-    if (item.isFavorited) {
+    // 发送请求到后端
+    if (wasFavorited) {
       await favoriteApi.unfavoriteContent(item.id)
-      item.isFavorited = false
-      item.favoriteCount = Math.max(0, (item.favoriteCount || 0) - 1)
     } else {
       await favoriteApi.favoriteContent(item.id)
-      item.isFavorited = true
-      item.favoriteCount = (item.favoriteCount || 0) + 1
     }
+    // 请求成功，UI已经更新，无需额外操作
   } catch (error) {
     console.error('收藏失败:', error)
+    // 回滚乐观更新
+    item.isFavorited = wasFavorited
+    item.favoriteCount = oldFavoriteCount
+    
     uni.showToast({
-      title: '操作失败',
+      title: '操作失败，请重试',
       icon: 'none'
     })
   }
@@ -670,35 +729,102 @@ const sendingComment = ref(false)
 const commentLists = ref(new Map()) // 存储每个内容的评论列表（完整列表）
 const commentPages = ref(new Map()) // 存储每个内容的评论页码
 const initialWindowHeight = ref(0) // 初始窗口高度
+const commentInputOffset = ref(0) // 评论输入框偏移量（用于处理输入法）
 
-// 显示评论输入框
-const handleComment = (item) => {
-  // 检查登录状态并拦截
-  checkLoginAndIntercept('comment', () => {
-    handleComment(item)
-  }).then(canProceed => {
-    if (!canProceed) return
-    
-    currentCommentContentId.value = item.id
-    showCommentInput.value = true
-    commentText.value = ''
-    
-    // 加载评论列表
-    loadComments(item.id)
-    
-    // 延迟聚焦输入框
-    setTimeout(() => {
-      const query = uni.createSelectorQuery()
-      query.select('.comment-input').boundingClientRect((data) => {
-        if (data) {
-          uni.pageScrollTo({
-            scrollTop: data.top - 100,
-            duration: 300
-          })
-        }
-      }).exec()
-    }, 300)
-  })
+// 全局唯一的评论输入框管理
+const activeCommentInputId = ref(null) // 当前展开的评论输入框对应的内容ID
+const commentInputCache = ref(new Map()) // 评论输入内容缓存（用于被动关闭时保留内容）
+
+// 展开评论
+const expandComments = async (item) => {
+  // 检查登录状态（查看评论不需要登录，但发表评论需要）
+  if (!userStore.isLoggedIn) {
+    // 未登录也可以查看评论，但不能发表
+    item.commentsExpanded = true
+    item.showCommentInput = false
+    await loadComments(item.id, 1)
+    return
+  }
+  
+  item.commentsExpanded = true
+  
+  // 如果还没有加载完整评论列表，则加载
+  if (!commentLists.value.has(item.id) || commentLists.value.get(item.id).length === 0) {
+    await loadComments(item.id, 1)
+  }
+  
+  // 滚动到评论区域
+  setTimeout(() => {
+    const query = uni.createSelectorQuery()
+    query.select(`.comment-preview-section`).boundingClientRect((data) => {
+      if (data) {
+        uni.pageScrollTo({
+          scrollTop: data.top - 100,
+          duration: 300
+        })
+      }
+    }).exec()
+  }, 100)
+}
+
+// 收起评论
+// @param isActiveClose 是否为主动关闭（true=主动关闭，false=被动关闭）
+const collapseComments = (item, isActiveClose = false) => {
+  if (isActiveClose) {
+    // 主动关闭：清空输入内容和缓存
+    item.commentInputText = ''
+    commentInputCache.value.delete(item.id)
+    item.showCommentInput = false
+    activeCommentInputId.value = null
+  } else {
+    // 被动关闭：保存输入内容到缓存
+    if (item.commentInputText?.trim()) {
+      commentInputCache.value.set(item.id, item.commentInputText)
+    }
+    item.showCommentInput = false
+    activeCommentInputId.value = null
+  }
+  
+  // 收起评论列表（可选，根据需求决定是否收起）
+  // item.commentsExpanded = false
+  item.replyingTo = null
+  item.replyInputText = ''
+}
+
+// 点击评论按钮 - 展开/收起评论
+const handleComment = async (item) => {
+  // 如果当前内容已经有输入框展开，则收起
+  if (activeCommentInputId.value === item.id) {
+    collapseComments(item, true) // 主动关闭
+    return
+  }
+  
+  // 如果其他内容有输入框展开，先关闭它（被动关闭，保留内容）
+  if (activeCommentInputId.value !== null && activeCommentInputId.value !== item.id) {
+    const previousItem = contentList.value.find(c => c.id === activeCommentInputId.value)
+    if (previousItem) {
+      // 被动关闭：保存输入内容到缓存
+      if (previousItem.commentInputText?.trim()) {
+        commentInputCache.value.set(previousItem.id, previousItem.commentInputText)
+      }
+      // 隐藏输入框但保留评论列表展开状态
+      previousItem.showCommentInput = false
+    }
+  }
+  
+  // 展开当前内容的评论
+  await expandComments(item)
+  
+  // 恢复缓存的输入内容（如果有）
+  if (commentInputCache.value.has(item.id)) {
+    item.commentInputText = commentInputCache.value.get(item.id)
+  } else {
+    item.commentInputText = ''
+  }
+  
+  // 设置当前激活的输入框
+  activeCommentInputId.value = item.id
+  item.showCommentInput = true
 }
 
 // 加载评论列表（完整列表，分页）
@@ -736,24 +862,25 @@ const loadComments = async (contentId, page = 1) => {
   }
 }
 
-// 加载最新评论（用于首页预览）
+// 加载热点评论（用于首页预览）
 const loadLatestComments = async (contentId) => {
   try {
-    const response = await commentApi.getLatestComments(contentId, 2)
+    // 使用热点评论接口替代最新评论
+    const response = await commentApi.getHotComments(contentId, 2)
     const data = response.data?.data || response.data
-    const latestComments = Array.isArray(data) ? data : []
+    const hotComments = Array.isArray(data) ? data : []
     
     const contentItem = contentList.value.find(item => item.id === contentId)
     if (contentItem) {
-      contentItem.latestComments = latestComments
+      contentItem.latestComments = hotComments
       
       // 批量检查点赞状态
-      if (userStore.isLoggedIn && latestComments.length > 0) {
-        const commentIds = latestComments.map(c => c.id)
+      if (userStore.isLoggedIn && hotComments.length > 0) {
+        const commentIds = hotComments.map(c => c.id)
         try {
           const likedResponse = await commentApi.batchCheckLiked(commentIds)
           const likedMap = likedResponse.data?.data || {}
-          latestComments.forEach(comment => {
+          hotComments.forEach(comment => {
             comment.isLiked = !!likedMap[comment.id]
           })
         } catch (error) {
@@ -762,7 +889,7 @@ const loadLatestComments = async (contentId) => {
       }
     }
   } catch (error) {
-    console.error('加载最新评论失败:', error)
+    console.error('加载热点评论失败:', error)
   }
 }
 
@@ -822,7 +949,12 @@ const sendComment = async (item) => {
     
     // 更新评论数
     item.commentCount = (item.commentCount || 0) + 1
+    
+    // 主动关闭：清空输入内容和缓存
     item.commentInputText = ''
+    commentInputCache.value.delete(item.id)
+    item.showCommentInput = false
+    activeCommentInputId.value = null
     
     uni.showToast({
       title: '评论成功',
@@ -841,6 +973,15 @@ const sendComment = async (item) => {
   } finally {
     sendingComment.value = false
   }
+}
+
+// 取消评论
+const cancelComment = (item) => {
+  // 主动关闭：清空输入内容和缓存
+  item.commentInputText = ''
+  commentInputCache.value.delete(item.id)
+  item.showCommentInput = false
+  activeCommentInputId.value = null
 }
 
 // 显示回复输入框
@@ -921,15 +1062,29 @@ const cancelReply = (item) => {
 
 // 评论输入框聚焦
 const handleCommentInputFocus = (item) => {
-  // 滚动到输入框位置
+  // 监听窗口高度变化（处理输入法唤起）
+  handleWindowResize()
+  
+  // 滚动到输入框位置，确保输入框可见
   setTimeout(() => {
     const query = uni.createSelectorQuery()
     query.select(`.comment-input-inline`).boundingClientRect((data) => {
       if (data) {
-        uni.pageScrollTo({
-          scrollTop: data.top - 200,
-          duration: 300
-        })
+        // 获取可视区域高度
+        const systemInfo = uni.getSystemInfoSync()
+        const viewportHeight = systemInfo.windowHeight
+        
+        // 计算输入框距离视口顶部的距离
+        const inputTop = data.top
+        const inputBottom = data.bottom
+        
+        // 如果输入框在可视区域外或接近边缘，则滚动
+        if (inputTop < 100 || inputBottom > viewportHeight - 200) {
+          uni.pageScrollTo({
+            scrollTop: data.top - 200,
+            duration: 300
+          })
+        }
       }
     }).exec()
   }, 300)
@@ -937,11 +1092,17 @@ const handleCommentInputFocus = (item) => {
 
 // 评论输入框失焦
 const handleCommentInputBlur = () => {
-  // 可以在这里处理失焦逻辑
+  // 延迟恢复，给点击发送按钮的时间
+  setTimeout(() => {
+    commentInputOffset.value = 0
+  }, 200)
 }
 
 // 回复输入框聚焦
 const handleReplyInputFocus = (item) => {
+  // 监听窗口高度变化（处理输入法唤起）
+  handleWindowResize()
+  
   setTimeout(() => {
     const query = uni.createSelectorQuery()
     query.select(`.reply-input-inline`).boundingClientRect((data) => {
@@ -957,7 +1118,29 @@ const handleReplyInputFocus = (item) => {
 
 // 回复输入框失焦
 const handleReplyInputBlur = () => {
-  // 可以在这里处理失焦逻辑
+  // 延迟恢复
+  setTimeout(() => {
+    commentInputOffset.value = 0
+  }, 200)
+}
+
+// 监听窗口高度变化（处理输入法唤起）
+const handleWindowResize = () => {
+  const systemInfo = uni.getSystemInfoSync()
+  const currentHeight = systemInfo.windowHeight
+  
+  if (initialWindowHeight.value === 0) {
+    initialWindowHeight.value = currentHeight
+    return
+  }
+  
+  // 高度变小说明输入法唤起
+  if (currentHeight < initialWindowHeight.value - 50) {
+    commentInputOffset.value = -(initialWindowHeight.value - currentHeight)
+  } else {
+    // 高度恢复，关闭输入法
+    commentInputOffset.value = 0
+  }
 }
 
 // 分享
@@ -1143,6 +1326,13 @@ const handleCommentLike = async (comment, contentId) => {
 onMounted(() => {
   const systemInfo = uni.getSystemInfoSync()
   initialWindowHeight.value = systemInfo.windowHeight
+  
+  // 监听窗口大小变化
+  uni.onWindowResize(handleWindowResize)
+})
+
+onUnmounted(() => {
+  uni.offWindowResize(handleWindowResize)
 })
 </script>
 
@@ -1525,6 +1715,347 @@ onMounted(() => {
   padding: 40rpx;
   color: #999;
   font-size: 24rpx;
+}
+
+// 评论预览区域
+.comment-preview-section {
+  margin-top: 24rpx;
+  padding-top: 24rpx;
+  border-top: 1rpx solid #f0f0f0;
+}
+
+.comment-count-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16rpx;
+}
+
+.comment-count-text {
+  font-size: 28rpx; // 14px
+  color: #999999;
+}
+
+.view-all-comments {
+  font-size: 28rpx;
+  color: #2563eb;
+  cursor: pointer;
+  
+  &:active {
+    opacity: 0.7;
+  }
+}
+
+.no-comments-hint {
+  font-size: 28rpx;
+  color: #999999;
+  display: block;
+  margin-bottom: 16rpx;
+}
+
+// 最新评论预览
+.latest-comments-preview {
+  margin-top: 12rpx;
+}
+
+.comment-preview-item {
+  display: flex;
+  margin-bottom: 12rpx;
+  cursor: pointer;
+  
+  &:active {
+    opacity: 0.7;
+  }
+}
+
+.comment-preview-author {
+  font-size: 28rpx;
+  color: #666666;
+  font-weight: 600;
+  margin-right: 8rpx;
+}
+
+.comment-preview-text {
+  font-size: 28rpx;
+  color: #999999;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// 展开的评论区域
+.comments-expanded {
+  margin-top: 16rpx;
+}
+
+// 评论输入框容器（带展开动画）
+.comment-input-wrapper {
+  max-height: 0;
+  overflow: hidden;
+  transition: max-height 0.3s ease-in-out, opacity 0.3s ease-in-out;
+  opacity: 0;
+  
+  &.expanded {
+    max-height: 200rpx;
+    opacity: 1;
+  }
+}
+
+// 内联评论输入框
+.comment-input-inline {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 16rpx 0;
+  margin-bottom: 16rpx;
+  border-bottom: 1rpx solid #f0f0f0;
+  transition: transform 0.3s ease;
+}
+
+.comment-input-avatar {
+  width: 56rpx; // 28px
+  height: 56rpx;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.comment-input-field {
+  flex: 1;
+  height: 64rpx;
+  background-color: #f5f5f5;
+  border-radius: 32rpx;
+  padding: 0 24rpx;
+  font-size: 28rpx;
+  color: #333333;
+}
+
+.comment-send-inline {
+  padding: 12rpx 24rpx;
+  background-color: #2563eb;
+  border-radius: 32rpx;
+  color: #ffffff;
+  font-size: 26rpx;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+  
+  &:active {
+    background-color: #1d4ed8;
+    transform: scale(0.95);
+  }
+  
+  &.disabled {
+    background-color: #cccccc;
+    cursor: not-allowed;
+  }
+}
+
+.comment-cancel-inline {
+  padding: 12rpx 24rpx;
+  color: #666666;
+  font-size: 26rpx;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity 0.2s ease;
+  
+  &:active {
+    opacity: 0.7;
+  }
+}
+
+// 评论列表
+.comments-list {
+  margin-top: 16rpx;
+}
+
+.comment-item-inline {
+  display: flex;
+  margin-bottom: 24rpx; // 12px间距
+  gap: 12rpx;
+  
+  &:last-child {
+    margin-bottom: 0;
+  }
+}
+
+.comment-avatar-inline {
+  width: 56rpx; // 28px
+  height: 56rpx;
+  border-radius: 50%;
+  flex-shrink: 0;
+  cursor: pointer;
+  
+  &:active {
+    opacity: 0.7;
+  }
+}
+
+.comment-content-inline {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.comment-header-inline {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-bottom: 8rpx;
+}
+
+.comment-author-inline {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #333333;
+}
+
+.comment-time-inline {
+  font-size: 24rpx;
+  color: #999999;
+}
+
+.comment-text-inline {
+  font-size: 28rpx;
+  line-height: 1.6;
+  color: #666666;
+  margin-bottom: 12rpx;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.comment-actions-inline {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+}
+
+.comment-action-btn {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  
+  &:active {
+    opacity: 0.7;
+  }
+  
+  &.active {
+    .action-icon-small {
+      opacity: 1;
+    }
+    .action-count-small {
+      color: #2563eb;
+      font-weight: 600;
+    }
+  }
+}
+
+.action-icon-small {
+  font-size: 24rpx;
+  opacity: 0.7;
+}
+
+.action-count-small {
+  font-size: 24rpx;
+  color: #666666;
+}
+
+.action-text-small {
+  font-size: 24rpx;
+  color: #666666;
+}
+
+// 回复输入框
+.reply-input-inline {
+  margin-top: 12rpx;
+  padding: 12rpx;
+  background-color: #f8f8f8;
+  border-radius: 8rpx;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  flex-wrap: wrap;
+}
+
+.reply-prefix {
+  font-size: 26rpx;
+  color: #2563eb;
+  font-weight: 600;
+}
+
+.reply-input-field {
+  flex: 1;
+  min-width: 200rpx;
+  height: 56rpx;
+  background-color: #ffffff;
+  border-radius: 28rpx;
+  padding: 0 20rpx;
+  font-size: 26rpx;
+  color: #333333;
+}
+
+.reply-send-btn {
+  padding: 10rpx 20rpx;
+  background-color: #2563eb;
+  border-radius: 28rpx;
+  color: #ffffff;
+  font-size: 24rpx;
+  cursor: pointer;
+  
+  &:active {
+    background-color: #1d4ed8;
+  }
+  
+  &.disabled {
+    background-color: #cccccc;
+    cursor: not-allowed;
+  }
+}
+
+.reply-cancel {
+  font-size: 24rpx;
+  color: #999999;
+  cursor: pointer;
+  
+  &:active {
+    opacity: 0.7;
+  }
+}
+
+// 加载更多评论
+.load-more-comments {
+  text-align: center;
+  padding: 20rpx;
+  color: #2563eb;
+  font-size: 26rpx;
+  cursor: pointer;
+  
+  &:active {
+    opacity: 0.7;
+  }
+}
+
+.loading-comments {
+  text-align: center;
+  padding: 20rpx;
+  color: #999999;
+  font-size: 26rpx;
+}
+
+// 收起评论
+.collapse-comments {
+  text-align: center;
+  padding: 16rpx;
+  color: #2563eb;
+  font-size: 26rpx;
+  cursor: pointer;
+  margin-top: 16rpx;
+  
+  &:active {
+    opacity: 0.7;
+  }
 }
 
 </style>

@@ -324,31 +324,31 @@ const handleLike = async (item) => {
   })
   if (!canProceed) return
 
-  console.log('=== 点赞操作 ===')
-  console.log('内容ID:', item.id)
-  console.log('当前状态:', item.isLiked)
-  console.log('用户信息:', userStore.user)
+  // 乐观更新：立即更新UI
+  const wasLiked = item.isLiked
+  const oldLikeCount = item.likeCount || 0
+  
+  item.isLiked = !wasLiked
+  item.likeCount = wasLiked 
+    ? Math.max(0, oldLikeCount - 1)
+    : oldLikeCount + 1
 
   try {
-    if (item.isLiked) {
-      console.log('取消点赞...')
+    // 发送请求到后端
+    if (wasLiked) {
       await likeApi.unlikeContent(item.id)
-      item.isLiked = false
-      item.likeCount = Math.max(0, (item.likeCount || 0) - 1)
-      console.log('取消点赞成功')
     } else {
-      console.log('添加点赞...')
       await likeApi.likeContent(item.id)
-      item.isLiked = true
-      item.likeCount = (item.likeCount || 0) + 1
-      console.log('添加点赞成功')
     }
+    // 请求成功，UI已经更新，无需额外操作
   } catch (error) {
     console.error('点赞失败:', error)
-    console.error('错误详情:', error.message || error)
-    const errorMessage = error.message || '操作失败'
+    // 回滚乐观更新
+    item.isLiked = wasLiked
+    item.likeCount = oldLikeCount
+    
     uni.showToast({
-      title: errorMessage.length > 20 ? '操作失败' : errorMessage,
+      title: '操作失败，请重试',
       icon: 'none',
       duration: 2000
     })
@@ -363,31 +363,31 @@ const handleFavorite = async (item) => {
   })
   if (!canProceed) return
 
-  console.log('=== 收藏操作 ===')
-  console.log('内容ID:', item.id)
-  console.log('当前状态:', item.isFavorited)
-  console.log('用户信息:', userStore.user)
+  // 乐观更新：立即更新UI
+  const wasFavorited = item.isFavorited
+  const oldFavoriteCount = item.favoriteCount || 0
+  
+  item.isFavorited = !wasFavorited
+  item.favoriteCount = wasFavorited 
+    ? Math.max(0, oldFavoriteCount - 1)
+    : oldFavoriteCount + 1
 
   try {
-    if (item.isFavorited) {
-      console.log('取消收藏...')
+    // 发送请求到后端
+    if (wasFavorited) {
       await favoriteApi.unfavoriteContent(item.id)
-      item.isFavorited = false
-      item.favoriteCount = Math.max(0, (item.favoriteCount || 0) - 1)
-      console.log('取消收藏成功')
     } else {
-      console.log('添加收藏...')
       await favoriteApi.favoriteContent(item.id)
-      item.isFavorited = true
-      item.favoriteCount = (item.favoriteCount || 0) + 1
-      console.log('添加收藏成功')
     }
+    // 请求成功，UI已经更新，无需额外操作
   } catch (error) {
     console.error('收藏失败:', error)
-    console.error('错误详情:', error.message || error)
-    const errorMessage = error.message || '操作失败'
+    // 回滚乐观更新
+    item.isFavorited = wasFavorited
+    item.favoriteCount = oldFavoriteCount
+    
     uni.showToast({
-      title: errorMessage.length > 20 ? '操作失败' : errorMessage,
+      title: '操作失败，请重试',
       icon: 'none',
       duration: 2000
     })
