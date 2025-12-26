@@ -66,14 +66,14 @@ public class ContentController {
 
     @Operation(summary = "获取内容详情")
     @GetMapping("/detail/{id}")
-    public Result<ContentDTO> getContentById(@PathVariable Long id) {
+    public Result<ContentDTO> getContentById(@PathVariable(name = "id") Long id) {
         return Result.success(contentServiceImpl.getContentById(id));
     }
 
     @Operation(summary = "更新内容")
     @PutMapping("/{id}")
     public Result<ContentDTO> updateContent(
-            @PathVariable Long id,
+            @PathVariable(name = "id") Long id,
             @RequestHeader("X-User-Id") Long userId,
             @RequestBody @Validated UpdateContentRequest request) {
         return Result.success(contentServiceImpl.updateContent(id, userId, request.getText()));
@@ -82,7 +82,7 @@ public class ContentController {
     @Operation(summary = "删除内容")
     @DeleteMapping("/{id}")
     public Result<Null> deleteContent(
-            @PathVariable Long id,
+            @PathVariable(name = "id") Long id,
             @RequestHeader("X-User-Id") Long userId) {
         contentServiceImpl.deleteContent(id, userId);
         return Result.success();
@@ -120,31 +120,31 @@ public class ContentController {
 
     @Operation(summary = "统计用户发布的内容数量")
     @GetMapping("/statistics/count/{userId}")
-    public Result<Long> countByUserId(@PathVariable Long userId) {
+    public Result<Long> countByUserId(@PathVariable(name = "userId") Long userId) {
         return Result.success(contentServiceImpl.countByUserId(userId));
     }
 
     @Operation(summary = "统计用户获得的总点赞数")
     @GetMapping("/statistics/like-sum/{userId}")
-    public Result<Long> sumLikeCountByUserId(@PathVariable Long userId) {
+    public Result<Long> sumLikeCountByUserId(@PathVariable(name = "userId") Long userId) {
         return Result.success(contentServiceImpl.sumLikeCountByUserId(userId));
     }
 
     @Operation(summary = "统计用户获得的总浏览量")
     @GetMapping("/statistics/view-sum/{userId}")
-    public Result<Long> sumViewCountByUserId(@PathVariable Long userId) {
+    public Result<Long> sumViewCountByUserId(@PathVariable(name = "userId") Long userId) {
         return Result.success(contentServiceImpl.sumViewCountByUserId(userId));
     }
 
     @Operation(summary = "统计用户内容被收藏的总数")
     @GetMapping("/statistics/favorite-sum/{userId}")
-    public Result<Long> sumFavoriteCountByUserId(@PathVariable Long userId) {
+    public Result<Long> sumFavoriteCountByUserId(@PathVariable(name = "userId") Long userId) {
         return Result.success(contentServiceImpl.sumFavoriteCountByUserId(userId));
     }
 
     @Operation(summary = "统计用户内容收到的评论总数")
     @GetMapping("/statistics/comment-sum/{userId}")
-    public Result<Long> sumCommentCountByUserId(@PathVariable Long userId) {
+    public Result<Long> sumCommentCountByUserId(@PathVariable(name = "userId") Long userId) {
         return Result.success(contentServiceImpl.sumCommentCountByUserId(userId));
     }
 

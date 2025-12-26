@@ -63,8 +63,11 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteMapper, UserContent
         queryWrapper.eq(UserContent::getUserId, userId)
                     .eq(UserContent::getContentId, contentId);
         UserContent existing = favoriteMapper.selectOne(queryWrapper);
+        
+        // 如果已经收藏过，则取消收藏（切换逻辑）
         if (existing != null) {
-            throw new BusinessException(ResultCode.FAIL, "已经收藏过了");
+            removeFavorite(userId, contentId);
+            return;
         }
         
         UserContent userContent = new UserContent();
@@ -92,7 +95,8 @@ public class FavoriteServiceImpl extends ServiceImpl<FavoriteMapper, UserContent
                     .eq(UserContent::getContentId, contentId);
         UserContent userContent = favoriteMapper.selectOne(queryWrapper);
         if (userContent == null) {
-            throw new BusinessException(ResultCode.FAIL, "未收藏该内容");
+            // 如果记录不存在，静默返回（可能是重复调用或状态不一致）
+            return;
         }
         
         // 获取内容信息，用于更新作者统计数据

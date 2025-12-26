@@ -62,8 +62,11 @@ public class LikeServiceImpl extends ServiceImpl<UserLikeMapper, UserLike> imple
         queryWrapper.eq(UserLike::getUserId, userId)
                     .eq(UserLike::getContentId, contentId);
         UserLike existing = userLikeMapper.selectOne(queryWrapper);
+        
+        // 如果已经点赞过，则取消点赞（切换逻辑）
         if (existing != null) {
-            throw new BusinessException(ResultCode.FAIL, "已经点赞过了");
+            removeLike(userId, contentId);
+            return;
         }
         
         UserLike userLike = new UserLike();
@@ -100,7 +103,8 @@ public class LikeServiceImpl extends ServiceImpl<UserLikeMapper, UserLike> imple
                     .eq(UserLike::getContentId, contentId);
         UserLike userLike = userLikeMapper.selectOne(queryWrapper);
         if (userLike == null) {
-            throw new BusinessException(ResultCode.FAIL, "未点赞该内容");
+            // 如果记录不存在，静默返回（可能是重复调用或状态不一致）
+            return;
         }
         userLikeMapper.deleteById(userLike.getId());
         
