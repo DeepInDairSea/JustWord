@@ -287,11 +287,11 @@ const errorHandler = (error) => {
   }
 
   if (showToast) {
-    uni.showToast({
+  uni.showToast({
       title: message.length > 20 ? '网络请求失败' : message,
-      icon: 'none',
-      duration: 2000
-    })
+    icon: 'none',
+    duration: 2000
+  })
   }
 
   return Promise.reject(error)
@@ -386,14 +386,14 @@ const request = (options = {}) => {
 
     // 发送请求（带重试机制）
     const sendRequest = (retryCount = 0) => {
-      uni.request({
-        ...finalConfig,
-        success: (response) => {
-          responseInterceptor(response)
-            .then(resolve)
-            .catch(reject)
-        },
-        fail: (error) => {
+    uni.request({
+      ...finalConfig,
+      success: (response) => {
+        responseInterceptor(response)
+          .then(resolve)
+          .catch(reject)
+      },
+      fail: (error) => {
           // 如果是网络错误且重试次数未达到上限，则重试
           const isNetworkError = error.errMsg && (
             error.errMsg.includes('fail') || 
@@ -408,10 +408,10 @@ const request = (options = {}) => {
               sendRequest(retryCount + 1)
             }, 1000 * (retryCount + 1)) // 递增延迟：1秒、2秒
           } else {
-            errorHandler(error).catch(reject)
+        errorHandler(error).catch(reject)
           }
-        }
-      })
+      }
+    })
     }
     
     sendRequest()

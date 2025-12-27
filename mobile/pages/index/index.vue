@@ -205,64 +205,144 @@
               </view>
             </view>
 
-            <!-- 评论列表 -->
+            <!-- 评论列表（两级视觉层级） -->
             <view class="comments-list">
               <view 
-                v-for="comment in (commentLists.get(item.id) || [])" 
+                v-for="comment in (commentLists.get(item.id) || [])"
+              v-long-press="{ onLongPress: () => handleLongPress(comment), onCancel: () => (comment.pressing = false) }" 
                 :key="comment.id"
                 class="comment-item-inline"
               >
-                <image 
-                  class="comment-avatar-inline" 
-                  :src="getUserAvatar(comment.userId)" 
-                  mode="aspectFill"
-                  @click.stop="goToUserProfile(comment.userId)"
-                />
-                <view class="comment-content-inline">
-                  <view class="comment-header-inline">
-                    <text class="comment-author-inline">{{ getUserName(comment.userId) }}</text>
-                    <text class="comment-time-inline">{{ formatTime(comment.createTime) }}</text>
-                  </view>
-                  <text class="comment-text-inline">{{ comment.text }}</text>
-                  <view class="comment-actions-inline">
-                    <view 
-                      class="comment-action-btn"
-                      :class="{ 'active': comment.isLiked }"
-                      @click.stop="handleCommentLike(comment, item.id)"
-                    >
-                      <text class="action-icon-small">👍</text>
-                      <text class="action-count-small">{{ comment.likeCount || 0 }}</text>
+                <!-- 一级评论 -->
+                <view class="comment-main-inline">
+                  <image 
+                    class="comment-avatar-inline" 
+                    :src="getUserAvatar(comment.userId)" 
+                    mode="aspectFill"
+                    @click.stop="goToUserProfile(comment.userId)"
+                  />
+                  <view class="comment-content-inline">
+                    <view class="comment-header-inline">
+                      <text class="comment-author-inline">{{ getUserName(comment.userId) }}</text>
+                      <text class="comment-time-inline">{{ formatTime(comment.createTime) }}</text>
                     </view>
-                    <view 
-                      class="comment-action-btn"
-                      @click.stop="showReplyInput(item, comment)"
-                    >
-                      <text class="action-icon-small">💬</text>
-                      <text class="action-text-small">回复</text>
+                    <text class="comment-text-inline">{{ comment.text }}</text>
+                    <view class="comment-actions-inline">
+                      <view 
+                        class="comment-action-btn"
+                        :class="{ 'active': comment.isLiked }"
+                        @click.stop="handleCommentLike(comment, item.id)"
+                      >
+                        <text class="action-icon-small">👍</text>
+                        <text class="action-count-small">{{ comment.likeCount || 0 }}</text>
+                      </view>
+                      <view 
+                        class="comment-action-btn"
+                        @click.stop="showReplyInput(item, comment)"
+                      >
+                        <text class="action-icon-small">💬</text>
+                        <text class="action-text-small">回复</text>
+                      </view>
+                      <!-- 删除按钮（仅自己或内容作者可见） -->
+                      <view 
+                        v-if="userStore.isLoggedIn && (comment.userId === userStore.user?.id || item.userId === userStore.user?.id)"
+                        class="comment-action-btn"
+                        @click.stop="deleteComment(item, comment)"
+                      >
+                        <text class="action-icon-small">🗑️</text>
+                        <text class="action-text-small">删除</text>
+                      </view>
                     </view>
                   </view>
+                </view>
 
-                  <!-- 回复输入框 -->
-                  <view v-if="item.replyingTo === comment.id" class="reply-input-inline">
-                    <text class="reply-prefix">@{{ getUserName(comment.userId) }}</text>
-                    <input 
-                      class="reply-input-field" 
-                      v-model="item.replyInputText"
-                      placeholder="写下你的回复..."
-                      maxlength="500"
-                      @focus="handleReplyInputFocus(item)"
-                      @blur="handleReplyInputBlur"
-                      @confirm="sendReply(item, comment)"
+                <!-- 子评论（两级视觉层级，扁平化展示） -->
+                <view v-if="comment.visibleReplies && comment.visibleReplies.length > 0" class="replies-list-inline">
+                  <view 
+                    v-for="reply in comment.visibleReplies" 
+                    :key="reply.id"
+                    class="reply-item-inline"
+                    :class="{ 'reply-level-2': reply.level === 2, 'reply-level-3plus': reply.level > 2 }"
+                  >
+                    <image 
+                      class="reply-avatar-inline" 
+                      :src="getUserAvatar(reply.userId)" 
+                      mode="aspectFill"
+                      @click.stop="goToUserProfile(reply.userId)"
                     />
-                    <view 
-                      class="reply-send-btn" 
-                      :class="{ disabled: !item.replyInputText?.trim() || sendingComment }"
-                      @click.stop="sendReply(item, comment)"
-                    >
-                      <text>发送</text>
+                    <view class="reply-content-inline">
+                      <view class="reply-header-inline">
+                        <text class="reply-author-inline">{{ getUserName(reply.userId) }}</text>
+                        <text class="reply-time-inline">{{ formatTime(reply.createTime) }}</text>
+                      </view>
+                      <text class="reply-text-inline">
+                        <text v-if="reply.level > 2 && reply.quotedUserName" class="reply-quoted-user">
+                          @{{ reply.quotedUserName }}
+                        </text>
+                        {{ reply.text }}
+                      </text>
+                      <view class="reply-actions-inline">
+                        <view 
+                          class="comment-action-btn"
+                          :class="{ 'active': reply.isLiked }"
+                          @click.stop="handleReplyLike(reply, item.id)"
+                        >
+                          <text class="action-icon-small">👍</text>
+                          <text class="action-count-small">{{ reply.likeCount || 0 }}</text>
+                        </view>
+                        <view 
+                          class="comment-action-btn"
+                          @click.stop="showReplyInput(item, reply)"
+                        >
+                          <text class="action-icon-small">💬</text>
+                          <text class="action-text-small">回复</text>
+                        </view>
+                        <!-- 删除按钮（仅自己或内容作者可见） -->
+                        <view 
+                          v-if="userStore.isLoggedIn && (reply.userId === userStore.user?.id || item.userId === userStore.user?.id)"
+                          class="comment-action-btn"
+                          @click.stop="deleteComment(item, reply)"
+                        >
+                          <text class="action-icon-small">🗑️</text>
+                          <text class="action-text-small">删除</text>
+                        </view>
+                      </view>
                     </view>
-                    <text class="reply-cancel" @click.stop="cancelReply(item)">取消</text>
                   </view>
+                  
+                  <!-- 查看更多回复（仅当有超过3条子评论时显示） -->
+                  <view 
+                    v-if="comment.hasMoreReplies"
+                    class="view-more-replies-inline"
+                    @click.stop="loadMoreReplies(item, comment)"
+                  >
+                    <view v-if="comment.loadingReplies" class="loading-replies-icon">
+                      <text class="loading-icon">⟳</text>
+                    </view>
+                    <text>{{ comment.loadingReplies ? '加载中...' : `查看更多回复 (${comment.replyCount - comment.visibleReplies.length})` }}</text>
+                  </view>
+                </view>
+
+                <!-- 回复输入框（统一在评论底部） -->
+                <view v-if="item.replyingTo && (item.replyingTo === comment.id || (comment.allReplies && comment.allReplies.some(r => r.id === item.replyingTo)))" class="reply-input-inline">
+                  <text class="reply-prefix">@{{ item.replyingTo === comment.id ? getUserName(comment.userId) : getUserName(commentMap.value.get(item.replyingTo)?.userId) }}</text>
+                  <input 
+                    class="reply-input-field" 
+                    v-model="item.replyInputText"
+                    placeholder="写下你的回复..."
+                    maxlength="500"
+                    @focus="handleReplyInputFocus(item)"
+                    @blur="handleReplyInputBlur"
+                    @confirm="sendReply(item, item.replyingTo === comment.id ? comment : commentMap.value.get(item.replyingTo))"
+                  />
+                  <view 
+                    class="reply-send-btn" 
+                    :class="{ disabled: !item.replyInputText?.trim() || sendingComment }"
+                    @click.stop="sendReply(item, item.replyingTo === comment.id ? comment : commentMap.value.get(item.replyingTo))"
+                  >
+                    <text>发送</text>
+                  </view>
+                  <text class="reply-cancel" @click.stop="cancelReply(item)">取消</text>
                 </view>
               </view>
 
@@ -388,7 +468,10 @@ const testLoad = () => {
 // 用户信息缓存
 const userCache = ref(new Map())
 
-// 加载内容
+// 互动数据缓存（分离存储）
+const interactionMap = ref(new Map()) // contentId -> { likeCount, commentCount, favoriteCount, isLiked, isFavorited }
+
+// 加载内容（解耦：先加载内容主体，再并行加载互动数据）
 const loadContent = async (reset = false) => {
   if (loading.value) return
   
@@ -404,23 +487,15 @@ const loadContent = async (reset = false) => {
     }
 
     console.log('发送请求:', { page: page.value, pageSize: pageSize.value })
+    // 1. 先加载内容主体（不包含互动统计）
     const response = await contentApi.getContentList(page.value, pageSize.value)
     console.log('收到响应:', response)
-    console.log('响应数据类型:', typeof response.data)
-    console.log('响应数据是否为数组:', Array.isArray(response.data))
     
-    // 处理多种数据格式：
-    // 1. { code: 200, data: { records: [...] } } - 标准格式
-    // 2. { code: 200, data: { list: [...] } } - 列表格式
-    // 3. { code: 200, data: [...] } - 直接数组
-    // 4. [...] - 直接返回数组
+    // 处理多种数据格式
     let data = response.data
     if (data && typeof data === 'object' && !Array.isArray(data)) {
       data = data.data || data
     }
-    console.log('解析后的数据:', data)
-    console.log('解析后数据类型:', typeof data)
-    console.log('解析后数据是否为数组:', Array.isArray(data))
     
     // 提取列表
     let list = []
@@ -433,6 +508,9 @@ const loadContent = async (reset = false) => {
 
     // 初始化展开状态和评论相关状态
     list.forEach(item => {
+      // 初始化长按删除相关状态
+      item.showDeleteBtn = false
+      item.pressing = false
       item.isExpanded = false
       item.commentsExpanded = false
       item.commentInputText = ''
@@ -648,7 +726,7 @@ const handleFollow = async (userId) => {
   }
 }
 
-// 点赞（乐观更新）
+// 点赞（乐观更新，操作由当前UI状态决定）
 const handleLike = async (item) => {
   // 检查登录状态并拦截
   const canProceed = await checkLoginAndIntercept('like', () => {
@@ -656,37 +734,106 @@ const handleLike = async (item) => {
   })
   if (!canProceed) return
 
-  // 乐观更新：立即更新UI
-  const wasLiked = item.isLiked
+  // 根据当前UI状态决定操作（状态驱动，而非点击意图）
+  const currentIsLiked = item.isLiked || false
+  const action = currentIsLiked ? 'unlike' : 'like'
   const oldLikeCount = item.likeCount || 0
   
-  item.isLiked = !wasLiked
-  item.likeCount = wasLiked 
+  // 乐观更新：立即更新UI和缓存
+  item.isLiked = !currentIsLiked
+  item.likeCount = currentIsLiked 
     ? Math.max(0, oldLikeCount - 1)
     : oldLikeCount + 1
+  
+  // 更新互动数据缓存
+  const stats = interactionMap.value.get(item.id) || {}
+  interactionMap.value.set(item.id, {
+    ...stats,
+    isLiked: !currentIsLiked,
+    likeCount: item.likeCount
+  })
 
   try {
-    // 发送请求到后端
-    if (wasLiked) {
-      await likeApi.unlikeContent(item.id)
-    } else {
-      await likeApi.likeContent(item.id)
+    // 使用统一互动接口（如果可用）或现有接口
+    try {
+      const response = await contentApi.interact(item.id, action)
+      // 如果成功，用后端返回值校准
+      if (response.data) {
+        const newStats = response.data.data || response.data
+        if (newStats.likeCount !== undefined) {
+          item.likeCount = newStats.likeCount
+          const cachedStats = interactionMap.value.get(item.id) || {}
+          interactionMap.value.set(item.id, {
+            ...cachedStats,
+            likeCount: newStats.likeCount,
+            isLiked: newStats.hasLiked !== undefined ? newStats.hasLiked : item.isLiked
+          })
+        }
+      }
+    } catch (apiError) {
+      // 如果统一接口不可用，使用现有接口
+      if (currentIsLiked) {
+        await likeApi.unlikeContent(item.id)
+      } else {
+        await likeApi.likeContent(item.id)
+      }
     }
-    // 请求成功，UI已经更新，无需额外操作
   } catch (error) {
     console.error('点赞失败:', error)
-    // 回滚乐观更新
-    item.isLiked = wasLiked
-    item.likeCount = oldLikeCount
     
-    uni.showToast({
-      title: '操作失败，请重试',
-      icon: 'none'
-    })
+    // 智能回滚：根据错误类型处理
+    const statusCode = error.response?.status || error.statusCode
+    
+    if (statusCode === 409) {
+      // 409 冲突：同步最新真实状态
+      try {
+        const statusResponse = await contentApi.batchCheckStatus([item.id])
+        const statusData = statusResponse.data?.data || statusResponse.data || {}
+        const latestStatus = statusData[item.id] || {}
+        
+        item.isLiked = latestStatus.isLiked || false
+        item.likeCount = latestStatus.likeCount || item.likeCount
+        interactionMap.value.set(item.id, {
+          likeCount: latestStatus.likeCount || item.likeCount,
+          commentCount: item.commentCount || 0,
+          favoriteCount: item.favoriteCount || 0,
+          isLiked: latestStatus.isLiked || false,
+          isFavorited: item.isFavorited || false
+        })
+      } catch (refreshError) {
+        console.error('刷新状态失败:', refreshError)
+        // 如果刷新也失败，回滚UI
+        item.isLiked = currentIsLiked
+        item.likeCount = oldLikeCount
+      }
+    } else if (statusCode >= 500 || !statusCode) {
+      // 5xx 或网络错误：回滚UI
+      item.isLiked = currentIsLiked
+      item.likeCount = oldLikeCount
+      const cachedStats = interactionMap.value.get(item.id) || {}
+      interactionMap.value.set(item.id, {
+        ...cachedStats,
+        isLiked: currentIsLiked,
+        likeCount: oldLikeCount
+      })
+      
+      uni.showToast({
+        title: '操作失败，请重试',
+        icon: 'none'
+      })
+    } else {
+      // 其他错误：回滚UI
+      item.isLiked = currentIsLiked
+      item.likeCount = oldLikeCount
+      uni.showToast({
+        title: error.message || '操作失败',
+        icon: 'none'
+      })
+    }
   }
 }
 
-// 收藏（乐观更新）
+// 收藏（乐观更新 + 智能回滚，操作由当前UI状态决定）
 const handleFavorite = async (item) => {
   // 检查登录状态并拦截
   const canProceed = await checkLoginAndIntercept('favorite', () => {
@@ -694,59 +841,148 @@ const handleFavorite = async (item) => {
   })
   if (!canProceed) return
 
-  // 乐观更新：立即更新UI
-  const wasFavorited = item.isFavorited
+  // 根据当前UI状态决定操作（状态驱动，而非点击意图）
+  const currentIsFavorited = item.isFavorited || false
+  const action = currentIsFavorited ? 'unfavorite' : 'favorite'
   const oldFavoriteCount = item.favoriteCount || 0
   
-  item.isFavorited = !wasFavorited
-  item.favoriteCount = wasFavorited 
+  // 乐观更新：立即更新UI和缓存
+  item.isFavorited = !currentIsFavorited
+  item.favoriteCount = currentIsFavorited 
     ? Math.max(0, oldFavoriteCount - 1)
     : oldFavoriteCount + 1
+  
+  // 更新互动数据缓存
+  const stats = interactionMap.value.get(item.id) || {}
+  interactionMap.value.set(item.id, {
+    ...stats,
+    isFavorited: !currentIsFavorited,
+    favoriteCount: item.favoriteCount
+  })
 
   try {
-    // 发送请求到后端
-    if (wasFavorited) {
-      await favoriteApi.unfavoriteContent(item.id)
-    } else {
-      await favoriteApi.favoriteContent(item.id)
+    // 使用统一互动接口（如果可用）或现有接口
+    try {
+      const response = await contentApi.interact(item.id, action)
+      // 如果成功，用后端返回值校准
+      if (response.data) {
+        const newStats = response.data.data || response.data
+        if (newStats.favoriteCount !== undefined) {
+          item.favoriteCount = newStats.favoriteCount
+          const cachedStats = interactionMap.value.get(item.id) || {}
+          interactionMap.value.set(item.id, {
+            ...cachedStats,
+            favoriteCount: newStats.favoriteCount,
+            isFavorited: newStats.hasFavorited !== undefined ? newStats.hasFavorited : item.isFavorited
+          })
+        }
+      }
+    } catch (apiError) {
+      // 如果统一接口不可用，使用现有接口
+      if (currentIsFavorited) {
+        await favoriteApi.unfavoriteContent(item.id)
+      } else {
+        await favoriteApi.favoriteContent(item.id)
+      }
     }
-    // 请求成功，UI已经更新，无需额外操作
   } catch (error) {
     console.error('收藏失败:', error)
-    // 回滚乐观更新
-    item.isFavorited = wasFavorited
-    item.favoriteCount = oldFavoriteCount
     
-    uni.showToast({
-      title: '操作失败，请重试',
-      icon: 'none'
-    })
+    // 智能回滚：根据错误类型处理
+    const statusCode = error.response?.status || error.statusCode
+    
+    if (statusCode === 409) {
+      // 409 冲突：同步最新真实状态
+      try {
+        const statusResponse = await contentApi.batchCheckStatus([item.id])
+        const statusData = statusResponse.data?.data || statusResponse.data || {}
+        const latestStatus = statusData[item.id] || {}
+        
+        item.isFavorited = latestStatus.isFavorited || false
+        item.favoriteCount = latestStatus.favoriteCount || item.favoriteCount
+        interactionMap.value.set(item.id, {
+          likeCount: item.likeCount || 0,
+          commentCount: item.commentCount || 0,
+          favoriteCount: latestStatus.favoriteCount || item.favoriteCount,
+          isLiked: item.isLiked || false,
+          isFavorited: latestStatus.isFavorited || false
+        })
+      } catch (refreshError) {
+        console.error('刷新状态失败:', refreshError)
+        item.isFavorited = currentIsFavorited
+        item.favoriteCount = oldFavoriteCount
+      }
+    } else if (statusCode >= 500 || !statusCode) {
+      // 5xx 或网络错误：回滚UI
+      item.isFavorited = currentIsFavorited
+      item.favoriteCount = oldFavoriteCount
+      const cachedStats = interactionMap.value.get(item.id) || {}
+      interactionMap.value.set(item.id, {
+        ...cachedStats,
+        isFavorited: currentIsFavorited,
+        favoriteCount: oldFavoriteCount
+      })
+      
+      uni.showToast({
+        title: '操作失败，请重试',
+        icon: 'none'
+      })
+    } else {
+      // 其他错误：回滚UI
+      item.isFavorited = currentIsFavorited
+      item.favoriteCount = oldFavoriteCount
+      uni.showToast({
+        title: error.message || '操作失败',
+        icon: 'none'
+      })
+    }
   }
 }
 
 // 评论相关状态
 const sendingComment = ref(false)
-const commentLists = ref(new Map()) // 存储每个内容的评论列表（完整列表）
+const commentLists = ref(new Map()) // 存储每个内容的扁平化评论列表（一级评论+扁平化的子评论）
 const commentPages = ref(new Map()) // 存储每个内容的评论页码
 const initialWindowHeight = ref(0) // 初始窗口高度
 const commentInputOffset = ref(0) // 评论输入框偏移量（用于处理输入法）
+
+// 评论映射表（用于快速查找）
+const commentMap = ref(new Map()) // id -> comment
+const commentChildrenMap = ref(new Map()) // parentId -> comment[]
 
 // 全局唯一的评论输入框管理
 const activeCommentInputId = ref(null) // 当前展开的评论输入框对应的内容ID
 const commentInputCache = ref(new Map()) // 评论输入内容缓存（用于被动关闭时保留内容）
 
-// 展开评论
+// 评论展开状态缓存（用于收起/展开交互）
+const commentsExpandedState = ref(new Map()) // contentId -> isCommentsExpanded
+
+// 展开评论（带本地缓存优化）
 const expandComments = async (item) => {
+  // 设置展开状态
+  item.commentsExpanded = true
+  commentsExpandedState.value.set(item.id, true)
+  
+  // 检查本地缓存是否存在
+  const cachedComments = commentLists.value.get(item.id)
+  if (cachedComments && cachedComments.length > 0) {
+    // 缓存存在，直接使用，不请求后端
+    console.log('从缓存加载评论:', item.id, cachedComments.length)
+    return
+  }
+  
+  // 缓存不存在，首次加载
+  console.log('首次加载评论:', item.id)
+  
   // 检查登录状态（查看评论不需要登录，但发表评论需要）
   if (!userStore.isLoggedIn) {
     // 未登录也可以查看评论，但不能发表
-    item.commentsExpanded = true
     item.showCommentInput = false
     await loadComments(item.id, 1)
     return
   }
   
-  item.commentsExpanded = true
+  await loadComments(item.id, 1)
   
   // 如果还没有加载完整评论列表，则加载
   if (!commentLists.value.has(item.id) || commentLists.value.get(item.id).length === 0) {
@@ -767,7 +1003,7 @@ const expandComments = async (item) => {
   }, 100)
 }
 
-// 收起评论
+// 收起评论（保留缓存，仅隐藏UI）
 // @param isActiveClose 是否为主动关闭（true=主动关闭，false=被动关闭）
 const collapseComments = (item, isActiveClose = false) => {
   if (isActiveClose) {
@@ -785,8 +1021,13 @@ const collapseComments = (item, isActiveClose = false) => {
     activeCommentInputId.value = null
   }
   
-  // 收起评论列表（可选，根据需求决定是否收起）
-  // item.commentsExpanded = false
+  // 设置收起状态（不销毁缓存）
+  item.commentsExpanded = false
+  commentsExpandedState.value.set(item.id, false)
+  
+  // 注意：不删除 commentLists.value 中的缓存数据
+  // 评论数据保留在内存中，下次展开时直接使用
+  
   item.replyingTo = null
   item.replyInputText = ''
 }
@@ -827,23 +1068,140 @@ const handleComment = async (item) => {
   item.showCommentInput = true
 }
 
-// 加载评论列表（完整列表，分页）
+// 扁平化评论数据，构建父子关系（类似详情页）
+const flattenComments = (allComments, contentId) => {
+  // 重置映射表
+  const contentCommentMap = new Map()
+  const contentCommentChildrenMap = new Map()
+  
+  // 构建映射表
+  allComments.forEach(comment => {
+    contentCommentMap.set(comment.id, comment)
+    
+    if (comment.parentId) {
+      if (!contentCommentChildrenMap.has(comment.parentId)) {
+        contentCommentChildrenMap.set(comment.parentId, [])
+      }
+      contentCommentChildrenMap.get(comment.parentId).push(comment)
+    }
+  })
+  
+  // 分离一级评论和子评论
+  const level1Comments = allComments.filter(c => !c.parentId)
+  
+  // 为每个一级评论处理子评论
+  level1Comments.forEach(comment => {
+    comment.visibleReplies = [] // 可见的子评论（最多3条）
+    comment.allReplies = [] // 所有子评论（扁平化）
+    comment.replyCount = 0 // 子评论总数
+    
+    // 递归获取所有子评论（扁平化，按嵌套深度优先）
+    const getAllChildren = (parentId, level = 1) => {
+      const children = contentCommentChildrenMap.get(parentId) || []
+      // 按创建时间正序排序（最早在上）
+      const sortedChildren = children.sort((a, b) => {
+        const timeA = new Date(a.createTime || 0).getTime()
+        const timeB = new Date(b.createTime || 0).getTime()
+        return timeA - timeB
+      })
+      
+      sortedChildren.forEach(child => {
+        // 计算层级和引用用户
+        child.level = level
+        if (level > 1) {
+          // 三级及以上，需要找到被回复的用户
+          const parentComment = contentCommentMap.get(child.parentId)
+          if (parentComment) {
+            child.quotedUserId = parentComment.userId
+            child.quotedUserName = getUserName(parentComment.userId)
+          }
+        }
+        comment.allReplies.push(child)
+        // 递归获取子评论的子评论（嵌套深度优先）
+        getAllChildren(child.id, level + 1)
+      })
+    }
+    
+    getAllChildren(comment.id)
+    comment.replyCount = comment.allReplies.length
+    
+    // 默认显示前3条（按时间正序，最早在上）
+    comment.visibleReplies = comment.allReplies.slice(0, 3)
+    comment.hasMoreReplies = comment.allReplies.length > 3
+    comment.loadingReplies = false
+  })
+  
+  // 更新全局映射表
+  commentMap.value = new Map([...commentMap.value, ...contentCommentMap])
+  commentChildrenMap.value = new Map([...commentChildrenMap.value, ...contentCommentChildrenMap])
+  
+  return level1Comments
+}
+
+// 加载评论列表（完整列表，分页，扁平化处理）
+// 第一页仅展示前2条一级评论，后续页正常分页
 const loadComments = async (contentId, page = 1) => {
   try {
-    const response = await commentApi.getComments(contentId, page, 10)
+    // 第一页只加载前2条一级评论
+    const pageSize = page === 1 ? 2 : 20
+    const response = await commentApi.getComments(contentId, page, pageSize)
     const data = response.data?.data || response.data
     const pageData = data?.records || data?.list || (Array.isArray(data) ? data : [])
     const total = data?.total || pageData.length
     const currentPage = data?.current || page
     
+    // 为每个一级评论加载所有子评论（扁平化）
+    const allCommentsFlat = []
+    for (const comment of pageData) {
+      allCommentsFlat.push(comment)
+      comment.isLiked = false
+      
+      // 加载所有子评论（扁平化）
+      try {
+        const repliesResponse = await commentApi.getRepliesPage(comment.id, 1, 1000) // 获取所有回复
+        const repliesData = repliesResponse.data?.data || repliesResponse.data
+        const allReplies = repliesData?.records || repliesData?.list || (Array.isArray(repliesData) ? repliesData : [])
+        allCommentsFlat.push(...allReplies)
+      } catch (error) {
+        console.warn('加载子评论失败:', error)
+      }
+    }
+    
+    // 扁平化处理
+    const flattened = flattenComments(allCommentsFlat, contentId)
+    
     const existingComments = commentLists.value.get(contentId) || []
     
     if (page === 1) {
       // 第一页，替换
-      commentLists.value.set(contentId, pageData)
+      commentLists.value.set(contentId, flattened)
     } else {
       // 后续页，追加
-      commentLists.value.set(contentId, [...existingComments, ...pageData])
+      commentLists.value.set(contentId, [...existingComments, ...flattened])
+    }
+    
+    // 检查一级评论点赞状态
+    if (userStore.isLoggedIn && flattened.length > 0) {
+      const commentIds = flattened.map(c => c.id)
+      try {
+        const likedResponse = await commentApi.batchCheckLiked(commentIds)
+        const likedMap = likedResponse.data?.data || {}
+        flattened.forEach(comment => {
+          comment.isLiked = !!likedMap[comment.id]
+          // 检查子评论点赞状态
+          if (comment.allReplies && comment.allReplies.length > 0) {
+            const replyIds = comment.allReplies.map(r => r.id)
+            commentApi.batchCheckLiked(replyIds).then(replyLikedResponse => {
+              const replyLikedMap = replyLikedResponse.data?.data || {}
+              comment.allReplies.forEach(reply => {
+                reply.isLiked = !!replyLikedMap[reply.id]
+              })
+            }).catch(err => console.warn('检查子评论点赞状态失败:', err))
+          }
+        })
+      } catch (error) {
+        console.warn('检查评论点赞状态失败:', error)
+      }
     }
     
     // 更新页码和是否有更多
@@ -862,19 +1220,53 @@ const loadComments = async (contentId, page = 1) => {
   }
 }
 
-// 加载热点评论（用于首页预览）
+// 加载热点评论（用于首页预览，仅展示前2条一级评论）
 const loadLatestComments = async (contentId) => {
   try {
-    // 使用热点评论接口替代最新评论
+    // 使用热点评论接口，只获取前2条一级评论
     const response = await commentApi.getHotComments(contentId, 2)
     const data = response.data?.data || response.data
     const hotComments = Array.isArray(data) ? data : []
     
     const contentItem = contentList.value.find(item => item.id === contentId)
     if (contentItem) {
+      // 为每个一级评论加载子评论（最多3条）
+      for (const comment of hotComments) {
+        comment.visibleReplies = []
+        comment.allReplies = []
+        comment.replyCount = 0
+        
+        try {
+          // 加载所有子评论
+          const repliesResponse = await commentApi.getRepliesPage(comment.id, 1, 1000)
+          const repliesData = repliesResponse.data?.data || repliesResponse.data
+          const allReplies = repliesData?.records || repliesData?.list || (Array.isArray(repliesData) ? repliesData : [])
+          
+          // 扁平化处理并排序（按时间正序，嵌套深度优先）
+          const allCommentsFlat = [comment, ...allReplies]
+          const flattened = flattenComments(allCommentsFlat, contentId)
+          const updatedComment = flattened.find(c => c.id === comment.id)
+          if (updatedComment) {
+            Object.assign(comment, updatedComment)
+          }
+          
+          // 检查子评论点赞状态
+          if (userStore.isLoggedIn && comment.allReplies.length > 0) {
+            const replyIds = comment.allReplies.map(r => r.id)
+            const likedResponse = await commentApi.batchCheckLiked(replyIds)
+            const likedMap = likedResponse.data?.data || {}
+            comment.allReplies.forEach(reply => {
+              reply.isLiked = !!likedMap[reply.id]
+            })
+          }
+        } catch (error) {
+          console.warn('加载子评论失败:', error)
+        }
+      }
+      
       contentItem.latestComments = hotComments
       
-      // 批量检查点赞状态
+      // 批量检查一级评论点赞状态
       if (userStore.isLoggedIn && hotComments.length > 0) {
         const commentIds = hotComments.map(c => c.id)
         try {
@@ -902,7 +1294,7 @@ const loadMoreComments = async (item) => {
   await loadComments(item.id, currentPage + 1)
 }
 
-// 发送评论
+// 发送评论（乐观更新，支持两级层级结构）
 const sendComment = async (item) => {
   const text = item.commentInputText?.trim()
   if (!text || !item.id) return
@@ -922,12 +1314,31 @@ const sendComment = async (item) => {
     text: text,
     likeCount: 0,
     isLiked: false,
-    createTime: Date.now(),
-    parentId: null
+    createTime: new Date().toISOString(),
+    parentId: null,
+    level: 1,
+    visibleReplies: [],
+    allReplies: [],
+    replyCount: 0
   }
   
   const existingComments = commentLists.value.get(item.id) || []
   commentLists.value.set(item.id, [optimisticComment, ...existingComments])
+  
+  // 记录操作前的状态（用于回滚）
+  const oldCommentCount = item.commentCount || 0
+  const oldComments = [...(commentLists.value.get(item.id) || [])]
+  
+  // 乐观更新评论数（原子性同步更新）
+  const newCommentCount = oldCommentCount + 1
+  item.commentCount = newCommentCount
+  
+  // 同步更新互动数据缓存中的commentCount
+  const stats = interactionMap.value.get(item.id) || {}
+  interactionMap.value.set(item.id, {
+    ...stats,
+    commentCount: newCommentCount
+  })
   
   try {
     const response = await commentApi.addComment(item.id, text, null)
@@ -937,18 +1348,32 @@ const sendComment = async (item) => {
     const comments = commentLists.value.get(item.id) || []
     const index = comments.findIndex(c => c.id === optimisticComment.id)
     if (index >= 0) {
-      comments[index] = {
+      const finalComment = {
         ...newComment,
-        isLiked: false
+        isLiked: false,
+        level: 1,
+        visibleReplies: [],
+        allReplies: [],
+        replyCount: 0
       }
+      comments[index] = finalComment
       commentLists.value.set(item.id, comments)
+      
+      // 更新映射表
+      commentMap.value.set(finalComment.id, finalComment)
     } else {
       // 如果找不到，添加到顶部
-      commentLists.value.set(item.id, [newComment, ...comments.filter(c => c.id !== optimisticComment.id)])
+      const finalComment = {
+        ...newComment,
+        isLiked: false,
+        level: 1,
+        visibleReplies: [],
+        allReplies: [],
+        replyCount: 0
+      }
+      commentLists.value.set(item.id, [finalComment, ...comments.filter(c => c.id !== optimisticComment.id)])
+      commentMap.value.set(finalComment.id, finalComment)
     }
-    
-    // 更新评论数
-    item.commentCount = (item.commentCount || 0) + 1
     
     // 主动关闭：清空输入内容和缓存
     item.commentInputText = ''
@@ -962,12 +1387,20 @@ const sendComment = async (item) => {
     })
   } catch (error) {
     console.error('发送评论失败:', error)
-    // 回滚乐观更新
-    const comments = commentLists.value.get(item.id) || []
-    commentLists.value.set(item.id, comments.filter(c => c.id !== optimisticComment.id))
+    
+    // 回滚乐观更新（原子性回滚：评论列表 + commentCount）
+    commentLists.value.set(item.id, oldComments)
+    item.commentCount = oldCommentCount
+    
+    // 回滚互动数据缓存
+    const cachedStats = interactionMap.value.get(item.id) || {}
+    interactionMap.value.set(item.id, {
+      ...cachedStats,
+      commentCount: oldCommentCount
+    })
     
     uni.showToast({
-      title: error.message || '评论失败',
+      title: error.message || '发送失败，请重试',
       icon: 'none'
     })
   } finally {
@@ -1000,42 +1433,182 @@ const showReplyInput = async (item, comment) => {
   }
 }
 
-// 发送回复
-const sendReply = async (item, parentComment) => {
+// 加载更多回复（每次加载30条）
+const loadMoreReplies = async (item, comment) => {
+  if (comment.loadingReplies || !comment.hasMoreReplies) return
+  
+  comment.loadingReplies = true
+  
+  try {
+    const currentCount = comment.visibleReplies.length
+    const nextBatch = comment.allReplies.slice(currentCount, currentCount + 30)
+    
+    comment.visibleReplies = [...comment.visibleReplies, ...nextBatch]
+    comment.hasMoreReplies = comment.visibleReplies.length < comment.allReplies.length
+    
+    // 检查新加载的回复点赞状态
+    if (userStore.isLoggedIn && nextBatch.length > 0) {
+      const replyIds = nextBatch.map(r => r.id)
+      try {
+        const likedResponse = await commentApi.batchCheckLiked(replyIds)
+        const likedMap = likedResponse.data?.data || {}
+        nextBatch.forEach(reply => {
+          reply.isLiked = !!likedMap[reply.id]
+        })
+      } catch (error) {
+        console.warn('检查回复点赞状态失败:', error)
+      }
+    }
+  } catch (error) {
+    console.error('加载更多回复失败:', error)
+    uni.showToast({
+      title: '加载回复失败',
+      icon: 'none'
+    })
+  } finally {
+    comment.loadingReplies = false
+  }
+}
+
+// 回复点赞（操作由当前UI状态决定）
+const handleReplyLike = async (reply, contentId) => {
+  const canProceed = await checkLoginAndIntercept('like', () => {
+    handleReplyLike(reply, contentId)
+  })
+  if (!canProceed) return
+  
+  // 根据当前UI状态决定操作（状态驱动，而非点击意图）
+  const currentIsLiked = reply.isLiked || false
+  const oldLikeCount = reply.likeCount || 0
+  
+  // 乐观更新
+  reply.isLiked = !currentIsLiked
+  reply.likeCount = currentIsLiked 
+    ? Math.max(0, oldLikeCount - 1)
+    : oldLikeCount + 1
+  
+  try {
+    // 根据当前状态决定操作
+    if (currentIsLiked) {
+      await commentApi.unlikeComment(reply.id)
+    } else {
+      await commentApi.likeComment(reply.id)
+    }
+  } catch (error) {
+    console.error('回复点赞失败:', error)
+    // 回滚乐观更新
+    reply.isLiked = currentIsLiked
+    reply.likeCount = oldLikeCount
+  }
+}
+
+// 发送回复（乐观更新，支持两级层级结构）
+const sendReply = async (item, targetComment) => {
   const text = item.replyInputText?.trim()
-  if (!text || !item.id || !parentComment.id) return
+  if (!text || !item.id || !targetComment.id) return
   
   sendingComment.value = true
   
-  // 乐观更新
+  // 确定父评论ID：如果回复的是子评论，则使用子评论的ID；否则使用一级评论的ID
+  const parentId = targetComment.parentId || targetComment.id
+  const isReplyToLevel1 = !targetComment.parentId
+  
+  // 找到对应的一级评论
+  const comments = commentLists.value.get(item.id) || []
+  const level1Comment = comments.find(c => {
+    if (c.id === targetComment.id) return true
+    return c.allReplies && c.allReplies.some(r => r.id === targetComment.id)
+  })
+  
+  if (!level1Comment) {
+    uni.showToast({
+      title: '找不到父评论',
+      icon: 'none'
+    })
+    sendingComment.value = false
+    return
+  }
+  
+  // 计算回复的层级
+  const replyLevel = targetComment.level ? targetComment.level + 1 : 2
+  
+  // 乐观更新：创建临时回复
   const optimisticReply = {
     id: `temp_${Date.now()}`,
     userId: userStore.user.id,
     text: text,
     likeCount: 0,
     isLiked: false,
-    createTime: Date.now(),
-    parentId: parentComment.id
+    createTime: new Date().toISOString(),
+    parentId: parentId,
+    level: replyLevel,
+    quotedUserId: targetComment.userId,
+    quotedUserName: getUserName(targetComment.userId)
   }
   
+  // 添加到一级评论的子评论列表
+  if (!level1Comment.allReplies) {
+    level1Comment.allReplies = []
+  }
+  level1Comment.allReplies.push(optimisticReply)
+  level1Comment.replyCount = level1Comment.allReplies.length
+  
+      // 如果当前可见回复少于3条，自动添加到可见列表
+      if (!level1Comment.visibleReplies) {
+        level1Comment.visibleReplies = []
+      }
+      if (level1Comment.visibleReplies.length < 3) {
+        level1Comment.visibleReplies.push(optimisticReply)
+      }
+  
+  // 记录操作前的状态（用于回滚）
+  const oldCommentCount = item.commentCount || 0
+  const oldAllReplies = [...(level1Comment.allReplies || [])]
+  const oldVisibleReplies = [...(level1Comment.visibleReplies || [])]
+  
+  // 乐观更新评论数（原子性同步更新）
+  const newCommentCount = oldCommentCount + 1
+  item.commentCount = newCommentCount
+  
+  // 同步更新互动数据缓存中的commentCount
+  const stats = interactionMap.value.get(item.id) || {}
+  interactionMap.value.set(item.id, {
+    ...stats,
+    commentCount: newCommentCount
+  })
+  
   try {
-    const response = await commentApi.addComment(item.id, text, parentComment.id)
+    const response = await commentApi.addComment(item.id, text, parentId)
     const newReply = response.data?.data || response.data
     
-    // 添加到评论列表（回复显示在父评论下方）
-    const comments = commentLists.value.get(item.id) || []
-    const parentIndex = comments.findIndex(c => c.id === parentComment.id)
-    if (parentIndex >= 0) {
-      // 在父评论后插入回复
-      comments.splice(parentIndex + 1, 0, {
-        ...newReply,
-        isLiked: false
-      })
-      commentLists.value.set(item.id, comments)
+    // 设置新回复的属性
+    const finalReply = {
+      ...newReply,
+      isLiked: false,
+      level: replyLevel,
+      quotedUserId: targetComment.userId,
+      quotedUserName: getUserName(targetComment.userId)
     }
     
-    // 更新评论数
-    item.commentCount = (item.commentCount || 0) + 1
+    // 替换临时回复为真实回复
+    const replyIndex = level1Comment.allReplies.findIndex(r => r.id === optimisticReply.id)
+    if (replyIndex >= 0) {
+      level1Comment.allReplies[replyIndex] = finalReply
+      
+      // 更新可见回复列表
+      const visibleIndex = level1Comment.visibleReplies.findIndex(r => r.id === optimisticReply.id)
+      if (visibleIndex >= 0) {
+        level1Comment.visibleReplies[visibleIndex] = finalReply
+      }
+    }
+    
+    // 更新映射表
+    commentMap.value.set(finalReply.id, finalReply)
+    if (!commentChildrenMap.value.has(parentId)) {
+      commentChildrenMap.value.set(parentId, [])
+    }
+    commentChildrenMap.value.get(parentId).push(finalReply)
+    
     item.replyingTo = null
     item.replyInputText = ''
     
@@ -1045,8 +1618,22 @@ const sendReply = async (item, parentComment) => {
     })
   } catch (error) {
     console.error('发送回复失败:', error)
+    
+    // 回滚乐观更新（原子性回滚：回复列表 + commentCount）
+    level1Comment.allReplies = oldAllReplies
+    level1Comment.visibleReplies = oldVisibleReplies
+    level1Comment.replyCount = oldAllReplies.length
+    item.commentCount = oldCommentCount
+    
+    // 回滚互动数据缓存
+    const cachedStats = interactionMap.value.get(item.id) || {}
+    interactionMap.value.set(item.id, {
+      ...cachedStats,
+      commentCount: oldCommentCount
+    })
+    
     uni.showToast({
-      title: error.message || '回复失败',
+      title: error.message || '发送失败，请重试',
       icon: 'none'
     })
   } finally {
@@ -1287,22 +1874,26 @@ onShow(() => {
 })
 
 
-// 评论点赞
+// 评论点赞（操作由当前UI状态决定）
 const handleCommentLike = async (comment, contentId) => {
   const canProceed = await checkLoginAndIntercept('like', () => {
     handleCommentLike(comment, contentId)
   })
   if (!canProceed) return
   
+  // 根据当前UI状态决定操作（状态驱动，而非点击意图）
+  const currentIsLiked = comment.isLiked || false
+  const oldLikeCount = comment.likeCount || 0
+  
   // 乐观更新
-  const wasLiked = comment.isLiked
-  comment.isLiked = !wasLiked
-  comment.likeCount = wasLiked 
-    ? Math.max(0, (comment.likeCount || 0) - 1)
-    : (comment.likeCount || 0) + 1
+  comment.isLiked = !currentIsLiked
+  comment.likeCount = currentIsLiked 
+    ? Math.max(0, oldLikeCount - 1)
+    : oldLikeCount + 1
   
   try {
-    if (wasLiked) {
+    // 根据当前状态决定操作
+    if (currentIsLiked) {
       await commentApi.unlikeComment(comment.id)
     } else {
       await commentApi.likeComment(comment.id)
@@ -1310,16 +1901,134 @@ const handleCommentLike = async (comment, contentId) => {
   } catch (error) {
     console.error('评论点赞失败:', error)
     // 回滚乐观更新
-    comment.isLiked = wasLiked
-    comment.likeCount = wasLiked 
-      ? (comment.likeCount || 0) + 1
-      : Math.max(0, (comment.likeCount || 0) - 1)
+    comment.isLiked = currentIsLiked
+    comment.likeCount = oldLikeCount
     
     uni.showToast({
       title: '操作失败',
       icon: 'none'
     })
   }
+}
+
+// 删除评论（乐观更新，同步更新commentCount）
+const deleteComment = async (item, comment) => {
+  // 检查登录状态
+  const canProceed = await checkLoginAndIntercept('comment', () => {
+    deleteComment(item, comment)
+  })
+  if (!canProceed) return
+  
+  // 确认删除
+  uni.showModal({
+    title: '确认删除',
+    content: '确定要删除这条评论吗？',
+    success: async (res) => {
+      if (res.confirm) {
+        // 记录操作前的状态（用于回滚）
+        const oldCommentCount = item.commentCount || 0
+        const oldComments = [...(commentLists.value.get(item.id) || [])]
+        
+        // 找到评论在列表中的位置
+        const commentIndex = oldComments.findIndex(c => c.id === comment.id)
+        if (commentIndex === -1) {
+          // 如果是一级评论的子评论，需要从父评论的allReplies中移除
+          const parentComment = oldComments.find(c => 
+            c.allReplies && c.allReplies.some(r => r.id === comment.id)
+          )
+          if (parentComment) {
+            const oldAllReplies = [...(parentComment.allReplies || [])]
+            const oldVisibleReplies = [...(parentComment.visibleReplies || [])]
+            
+            // 乐观更新：立即从列表中移除
+            parentComment.allReplies = parentComment.allReplies.filter(r => r.id !== comment.id)
+            parentComment.visibleReplies = parentComment.visibleReplies.filter(r => r.id !== comment.id)
+            parentComment.replyCount = parentComment.allReplies.length
+            
+            // 乐观更新评论数
+            const newCommentCount = Math.max(0, oldCommentCount - 1)
+            item.commentCount = newCommentCount
+            
+            // 同步更新互动数据缓存
+            const stats = interactionMap.value.get(item.id) || {}
+            interactionMap.value.set(item.id, {
+              ...stats,
+              commentCount: newCommentCount
+            })
+            
+            try {
+              await commentApi.deleteComment(comment.id)
+              uni.showToast({
+                title: '删除成功',
+                icon: 'success'
+              })
+            } catch (error) {
+              console.error('删除评论失败:', error)
+              // 回滚乐观更新
+              parentComment.allReplies = oldAllReplies
+              parentComment.visibleReplies = oldVisibleReplies
+              parentComment.replyCount = oldAllReplies.length
+              item.commentCount = oldCommentCount
+              
+              // 回滚互动数据缓存
+              const cachedStats = interactionMap.value.get(item.id) || {}
+              interactionMap.value.set(item.id, {
+                ...cachedStats,
+                commentCount: oldCommentCount
+              })
+              
+              uni.showToast({
+                title: error.message || '删除失败，请重试',
+                icon: 'none'
+              })
+            }
+          }
+        } else {
+          // 一级评论
+          // 乐观更新：立即从列表中移除
+          const newComments = oldComments.filter(c => c.id !== comment.id)
+          commentLists.value.set(item.id, newComments)
+          
+          // 乐观更新评论数（需要考虑该评论的所有子评论）
+          const deletedCount = 1 + (comment.allReplies ? comment.allReplies.length : 0)
+          const newCommentCount = Math.max(0, oldCommentCount - deletedCount)
+          item.commentCount = newCommentCount
+          
+          // 同步更新互动数据缓存
+          const stats = interactionMap.value.get(item.id) || {}
+          interactionMap.value.set(item.id, {
+            ...stats,
+            commentCount: newCommentCount
+          })
+          
+          try {
+            await commentApi.deleteComment(comment.id)
+            uni.showToast({
+              title: '删除成功',
+              icon: 'success'
+            })
+          } catch (error) {
+            console.error('删除评论失败:', error)
+            // 回滚乐观更新
+            commentLists.value.set(item.id, oldComments)
+            item.commentCount = oldCommentCount
+            
+            // 回滚互动数据缓存
+            const cachedStats = interactionMap.value.get(item.id) || {}
+            interactionMap.value.set(item.id, {
+              ...cachedStats,
+              commentCount: oldCommentCount
+            })
+            
+            uni.showToast({
+              title: error.message || '删除失败，请重试',
+              icon: 'none'
+            })
+          }
+        }
+      }
+    }
+  })
 }
 
 // 初始化窗口高度监听
@@ -1870,12 +2579,137 @@ onUnmounted(() => {
 }
 
 .comment-item-inline {
-  display: flex;
   margin-bottom: 24rpx; // 12px间距
-  gap: 12rpx;
   
   &:last-child {
     margin-bottom: 0;
+  }
+}
+
+.comment-main-inline {
+  display: flex;
+  gap: 12rpx;
+}
+
+.replies-list-inline {
+  margin-left: 68rpx; // 56rpx头像 + 12rpx间距
+  margin-top: 16rpx;
+  padding-left: 16rpx;
+  border-left: 2rpx solid #f0f0f0;
+}
+
+.reply-item-inline {
+  display: flex;
+  gap: 12rpx;
+  margin-bottom: 16rpx;
+  
+  &.reply-level-2 {
+    // 二级评论：字体略小，颜色稍浅
+    .reply-text-inline {
+      font-size: 24rpx; // 14px
+      color: #666666;
+    }
+    .reply-author-inline {
+      font-size: 24rpx;
+    }
+  }
+  
+  &.reply-level-3plus {
+    // 三级及以上：与二级同级展示
+    .reply-text-inline {
+      font-size: 24rpx; // 14px
+      color: #666666;
+    }
+    .reply-author-inline {
+      font-size: 24rpx;
+    }
+  }
+}
+
+.reply-avatar-inline {
+  width: 48rpx;
+  height: 48rpx;
+  border-radius: 50%;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.reply-content-inline {
+  flex: 1;
+}
+
+.reply-header-inline {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-bottom: 6rpx;
+}
+
+.reply-author-inline {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #333333;
+}
+
+.reply-time-inline {
+  font-size: 22rpx;
+  color: #999999;
+}
+
+.reply-text-inline {
+  font-size: 26rpx;
+  line-height: 1.6;
+  color: #666666;
+  margin-bottom: 8rpx;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.reply-quoted-user {
+  color: #2563eb;
+  font-weight: 600;
+  margin-right: 8rpx;
+}
+
+.reply-actions-inline {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-top: 8rpx;
+}
+
+.view-more-replies-inline {
+  margin-top: 12rpx;
+  padding: 8rpx 0;
+  color: #2563eb;
+  font-size: 24rpx;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  
+  &:active {
+    opacity: 0.7;
+  }
+}
+
+.loading-replies-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.loading-icon {
+  font-size: 20rpx;
+  animation: rotate 1s linear infinite;
+}
+
+@keyframes rotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
   }
 }
 

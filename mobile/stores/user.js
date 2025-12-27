@@ -120,7 +120,7 @@ export const useUserStore = defineStore('user', () => {
       console.error('刷新 token 失败:', error)
       // 收到401且刷新失败时，清除token并跳转登录页
       if (error.response?.statusCode === 401 || error.message?.includes('401')) {
-        logout()
+      logout()
       }
       return { success: false, error: error.message }
     }

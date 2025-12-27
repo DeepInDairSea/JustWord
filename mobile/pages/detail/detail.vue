@@ -170,7 +170,7 @@
                 </view>
               </view>
               
-              <!-- 查看更多回复 -->
+              <!-- 查看更多回复（仅当有超过3条子评论时显示） -->
               <view 
                 v-if="comment.hasMoreReplies"
                 class="view-more-replies"
@@ -180,14 +180,6 @@
                   <text class="loading-icon">⟳</text>
                 </view>
                 <text>{{ comment.loadingReplies ? '加载中...' : `查看更多回复 (${comment.replyCount - comment.visibleReplies.length})` }}</text>
-              </view>
-              
-              <!-- 没有更多回复 -->
-              <view 
-                v-if="!comment.hasMoreReplies && comment.replyCount > 5"
-                class="no-more-replies"
-              >
-                <text>没有更多评论回复了...</text>
               </view>
             </view>
             
@@ -454,17 +446,24 @@ const flattenComments = (allComments) => {
   
   // 为每个一级评论处理子评论
   level1Comments.forEach(comment => {
-    comment.visibleReplies = [] // 可见的子评论（最多5条）
+    comment.visibleReplies = [] // 可见的子评论（最多3条）
     comment.allReplies = [] // 所有子评论（扁平化）
     comment.replyCount = 0 // 子评论总数
     comment.loadingReplies = false // 是否正在加载更多回复
     comment.hasMoreReplies = false // 是否还有更多回复
     comment.replyPage = 1 // 回复分页
     
-    // 递归获取所有子评论（扁平化）
+    // 递归获取所有子评论（扁平化，按嵌套深度优先）
     const getAllChildren = (parentId, level = 1) => {
       const children = commentChildrenMap.value.get(parentId) || []
-      children.forEach(child => {
+      // 按创建时间正序排序（最早在上）
+      const sortedChildren = children.sort((a, b) => {
+        const timeA = new Date(a.createTime || 0).getTime()
+        const timeB = new Date(b.createTime || 0).getTime()
+        return timeA - timeB
+      })
+      
+      sortedChildren.forEach(child => {
         // 计算层级和引用用户
         child.level = level
         if (level > 1) {
@@ -476,7 +475,7 @@ const flattenComments = (allComments) => {
           }
         }
         comment.allReplies.push(child)
-        // 递归获取子评论的子评论
+        // 递归获取子评论的子评论（嵌套深度优先）
         getAllChildren(child.id, level + 1)
       })
     }
@@ -484,22 +483,25 @@ const flattenComments = (allComments) => {
     getAllChildren(comment.id)
     comment.replyCount = comment.allReplies.length
     
-    // 默认显示前5条
-    comment.visibleReplies = comment.allReplies.slice(0, 5)
-    comment.hasMoreReplies = comment.allReplies.length > 5
+    // 默认显示前3条（按时间正序，最早在上）
+    comment.visibleReplies = comment.allReplies.slice(0, 3)
+    comment.hasMoreReplies = comment.allReplies.length > 3
   })
   
   return level1Comments
 }
 
 // 加载评论列表（分页，按热点排序）
+// 第一页仅展示前2条一级评论，后续页正常分页
 const loadComments = async (page = 1) => {
   if (!contentId.value || loadingComments.value) return
   
   loadingComments.value = true
   
   try {
-    const response = await commentApi.getComments(contentId.value, page, commentPageSize.value)
+    // 第一页只加载前2条一级评论
+    const pageSize = page === 1 ? 2 : commentPageSize.value
+    const response = await commentApi.getComments(contentId.value, page, pageSize)
     const data = response.data?.data || response.data
     const pageData = data?.records || data?.list || (Array.isArray(data) ? data : [])
     const total = data?.total || pageData.length
@@ -704,12 +706,12 @@ const sendReply = async (targetComment) => {
       level1Comment.allReplies.push(newReply)
       level1Comment.replyCount = level1Comment.allReplies.length
       
-      // 如果当前可见回复少于5条，自动添加到可见列表
-      if (level1Comment.visibleReplies.length < 5) {
+      // 如果当前可见回复少于3条，自动添加到可见列表
+      if (level1Comment.visibleReplies.length < 3) {
         level1Comment.visibleReplies.push(newReply)
       }
       
-      level1Comment.hasMoreReplies = level1Comment.visibleReplies.length < level1Comment.allReplies.length
+      level1Comment.hasMoreReplies = level1Comment.allReplies.length > 3
       
       // 更新映射表
       commentMap.value.set(newReply.id, newReply)

@@ -2,6 +2,7 @@ package com.justword.content.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.justword.common.dto.ContentDTO;
+import com.justword.common.exception.BusinessException;
 import com.justword.common.result.Result;
 import com.justword.content.entity.Content;
 import com.justword.content.service.IContentService;
@@ -15,6 +16,7 @@ import jakarta.validation.constraints.Null;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
@@ -173,5 +175,116 @@ public class ContentController {
             @RequestParam(name = "sortOrder", required = false) String sortOrder) {
         Page<ContentDTO> dtoPage = contentServiceImpl.getUserContentList(userId, page, size, keyword);
         return Result.success(dtoPage);
+    }
+
+    /**
+     * 统一互动接口
+     * POST /api/content/{id}/interact
+     * 请求体：{ "action": "like" | "unlike" | "favorite" | "unfavorite" }
+     * 支持幂等性和原子性
+     */
+    @Operation(summary = "统一互动操作")
+    @PostMapping("/{id}/interact")
+    public Result<InteractionResponse> interact(
+            @PathVariable("id") Long contentId,
+            @RequestHeader(name = "user-Id", required = false) Long userId,
+            @RequestBody @Validated InteractRequest request) {
+        
+        if (userId == null) {
+            return Result.fail("请先登录");
+        }
+
+        String action = request.getAction();
+        if (action == null || action.isEmpty()) {
+            return Result.fail("操作类型不能为空");
+        }
+
+        // 验证内容是否存在
+        Content content = contentServiceImpl.getById(contentId);
+        if (content == null) {
+            return Result.fail("内容不存在");
+        }
+
+        InteractionResponse response = new InteractionResponse();
+
+        try {
+            // 记录操作前的状态
+            boolean wasLiked = likeService.isLiked(userId, contentId);
+            boolean wasFavorited = favoriteService.isFavorited(userId, contentId);
+
+            switch (action.toLowerCase()) {
+                case "like":
+                    // 幂等性：如果已点赞，返回409冲突；否则执行点赞（Service层已实现切换逻辑）
+                    if (wasLiked) {
+                        return Result.fail(HttpStatus.CONFLICT.value(), "已经点赞过了");
+                    }
+                    likeService.addLike(userId, contentId);
+                    break;
+
+                case "unlike":
+                    // 幂等性：如果未点赞，静默返回成功
+                    if (!wasLiked) {
+                        response.setLikeCount(content.getLikeCount() != null ? content.getLikeCount() : 0);
+                        response.setHasLiked(false);
+                        return Result.success(response);
+                    }
+                    likeService.removeLike(userId, contentId);
+                    break;
+
+                case "favorite":
+                    // 幂等性：如果已收藏，返回409冲突；否则执行收藏（Service层已实现切换逻辑）
+                    if (wasFavorited) {
+                        return Result.fail(HttpStatus.CONFLICT.value(), "已经收藏过了");
+                    }
+                    favoriteService.addFavorite(userId, contentId);
+                    break;
+
+                case "unfavorite":
+                    // 幂等性：如果未收藏，静默返回成功
+                    if (!wasFavorited) {
+                        response.setFavoriteCount(content.getFavoriteCount() != null ? content.getFavoriteCount() : 0);
+                        response.setHasFavorited(false);
+                        return Result.success(response);
+                    }
+                    favoriteService.removeFavorite(userId, contentId);
+                    break;
+
+                default:
+                    return Result.fail("不支持的操作类型: " + action);
+            }
+
+            // 重新查询最新数据以确保一致性（原子性保证）
+            Content updatedContent = contentServiceImpl.getById(contentId);
+            if (updatedContent != null) {
+                response.setLikeCount(updatedContent.getLikeCount() != null ? updatedContent.getLikeCount() : 0);
+                response.setHasLiked(likeService.isLiked(userId, contentId));
+                response.setFavoriteCount(updatedContent.getFavoriteCount() != null ? updatedContent.getFavoriteCount() : 0);
+                response.setHasFavorited(favoriteService.isFavorited(userId, contentId));
+            }
+
+            return Result.success(response);
+        } catch (BusinessException e) {
+            log.error("互动操作失败: contentId={}, userId={}, action={}, error={}", 
+                    contentId, userId, action, e.getMessage());
+            return Result.fail(e.getMessage());
+        } catch (Exception e) {
+            log.error("互动操作异常: contentId={}, userId={}, action={}", 
+                    contentId, userId, action, e);
+            return Result.fail("操作失败，请重试");
+        }
+    }
+
+    @Data
+    static class InteractRequest {
+        @NotBlank(message = "操作类型不能为空")
+        private String action; // like, unlike, favorite, unfavorite
+    }
+
+    @Data
+    static class InteractionResponse {
+        private Integer likeCount;
+        private Integer favoriteCount;
+        private Boolean hasLiked;
+        private Boolean hasFavorited;
     }
 }

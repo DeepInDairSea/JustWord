@@ -132,13 +132,13 @@ const loadUserList = () => {
     // 不自动填充密码，每次登录都需要输入
     password.value = ''
   } else {
-    // 加载最后使用的用户
-    const lastUsername = getLastUsername()
-    if (lastUsername) {
-      const lastUser = userList.value.find(u => u.username === lastUsername)
-      if (lastUser) {
-        username.value = lastUser.username
-        selectedUserAvatar.value = lastUser.avatar || '/static/default-avatar.png'
+  // 加载最后使用的用户
+  const lastUsername = getLastUsername()
+  if (lastUsername) {
+    const lastUser = userList.value.find(u => u.username === lastUsername)
+    if (lastUser) {
+      username.value = lastUser.username
+      selectedUserAvatar.value = lastUser.avatar || '/static/default-avatar.png'
         // 不自动填充密码，每次登录都需要输入
         password.value = ''
       }
@@ -161,7 +161,7 @@ const selectUser = (user) => {
   selectedUserAvatar.value = user.avatar || '/static/default-avatar.png'
   
   // 不自动填充密码，每次登录都需要输入（除非使用第三方授权）
-  password.value = ''
+    password.value = ''
   
   showUserList.value = false
 }
@@ -362,14 +362,14 @@ const handleLogin = async () => {
           uni.navigateBack()
         } else {
           // 没有上一页，跳转到首页
-          uni.switchTab({
+        uni.switchTab({
+          url: '/pages/index/index'
+        }).catch((err) => {
+          console.error('跳转失败:', err)
+          uni.reLaunch({
             url: '/pages/index/index'
-          }).catch((err) => {
-            console.error('跳转失败:', err)
-            uni.reLaunch({
-              url: '/pages/index/index'
-            })
           })
+        })
         }
       }, 1000)
     } else {
