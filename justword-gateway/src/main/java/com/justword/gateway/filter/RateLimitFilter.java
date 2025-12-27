@@ -30,8 +30,10 @@ public class RateLimitFilter implements GlobalFilter, Ordered {
     
     // 限流配置：每1分钟 60 次请求（包含登录注册等所有请求）
     // 如果超过限制，返回"请求过于频繁，请稍后再试"
-    private static final int RATE_LIMIT = 60; // 每分钟最多60次请求
-    private static final int WINDOW_SECONDS = 60; // 1分钟时间窗口
+//    private static final int RATE_LIMIT = 60; // 每分钟最多60次请求
+    private static final int RATE_LIMIT = 100; // 调试时使用，每10秒钟最多100次请求
+//    private static final int WINDOW_SECONDS = 10; // 1分钟时间窗口
+    private static final int WINDOW_SECONDS = 10; //调试时使用 10秒时间窗口
     private static final String RATE_LIMIT_KEY_PREFIX = "rate_limit:";
     
     public RateLimitFilter(ReactiveRedisTemplate<String, String> redisTemplate) {
