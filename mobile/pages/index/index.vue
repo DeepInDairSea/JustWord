@@ -325,7 +325,7 @@
 
                 <!-- 回复输入框（统一在评论底部） -->
                 <view v-if="item.replyingTo && (item.replyingTo === comment.id || (comment.allReplies && comment.allReplies.some(r => r.id === item.replyingTo)))" class="reply-input-inline">
-                  <text class="reply-prefix">@{{ item.replyingTo === comment.id ? getUserName(comment.userId) : getUserName(commentMap.value.get(item.replyingTo)?.userId) }}</text>
+                  <text class="reply-prefix">@{{ item.replyingTo === comment.id ? getUserName(comment.userId) : getUserName(safeGetComment(item.replyingTo)?.userId) }}</text>
                   <input 
                     class="reply-input-field" 
                     v-model="item.replyInputText"
@@ -333,12 +333,12 @@
                     maxlength="500"
                     @focus="handleReplyInputFocus(item)"
                     @blur="handleReplyInputBlur"
-                    @confirm="sendReply(item, item.replyingTo === comment.id ? comment : commentMap.value.get(item.replyingTo))"
+                    @confirm="sendReply(item, item.replyingTo === comment.id ? comment : safeGetComment(item.replyingTo))"
                   />
                   <view 
                     class="reply-send-btn" 
                     :class="{ disabled: !item.replyInputText?.trim() || sendingComment }"
-                    @click.stop="sendReply(item, item.replyingTo === comment.id ? comment : commentMap.value.get(item.replyingTo))"
+                    @click.stop="sendReply(item, item.replyingTo === comment.id ? comment : safeGetComment(item.replyingTo))"
                   >
                     <text>发送</text>
                   </view>
@@ -395,6 +395,8 @@ import { ref, onMounted, onUnmounted } from 'vue'
 import { onLoad, onShow, onReady } from '@dcloudio/uni-app'
 import { useUserStore } from '../../stores/user'
 import { contentApi, likeApi, favoriteApi, userApi, commentApi } from '../../api/request'
+import { getInteraction, setInteraction } from '../../src/stores/interaction'
+import { commentMap as globalCommentMap, addCommentsBatch, addCommentToCache, safeGetComment } from '../../src/utils/commentCache'
 import { checkLoginAndIntercept } from '../../utils/authGuard'
 
 const userStore = useUserStore()
@@ -468,8 +470,6 @@ const testLoad = () => {
 // 用户信息缓存
 const userCache = ref(new Map())
 
-// 互动数据缓存（分离存储）
-const interactionMap = ref(new Map()) // contentId -> { likeCount, commentCount, favoriteCount, isLiked, isFavorited }
 
 // 加载内容（解耦：先加载内容主体，再并行加载互动数据）
 const loadContent = async (reset = false) => {
@@ -507,6 +507,19 @@ const loadContent = async (reset = false) => {
     console.log('内容列表:', list, '数量:', list.length)
 
     // 初始化展开状态和评论相关状态
+    // 在拉取远程互动数据前，先尝试使用本地缓存的互动状态进行渲染，保证刷新后立即还原用户交互状态
+    list.forEach(item => {
+      const snap = getInteraction(item.id)
+      if (Object.keys(snap).length) {
+        item.likeCount = snap.likeCount ?? item.likeCount ?? 0
+        item.favoriteCount = snap.favoriteCount ?? item.favoriteCount ?? 0
+        item.commentCount = snap.commentCount ?? item.commentCount ?? 0
+        item.isLiked = !!snap.hasLiked
+        item.isFavorited = !!snap.hasFavorited
+      }
+    })
+
+    // 初始化展开状态和评论相关状态
     list.forEach(item => {
       // 初始化长按删除相关状态
       item.showDeleteBtn = false
@@ -536,15 +549,30 @@ const loadContent = async (reset = false) => {
         console.warn('批量加载最新评论失败:', error)
       })
       
-      // 批量获取评论数量
+      // 批量获取互动统计（点赞/收藏/评论总数 + 当前用户状态）
       try {
-        const countResponse = await commentApi.batchGetCommentCount(contentIds)
-        const countMap = countResponse.data?.data || {}
+        const statsResp = await contentApi.batchGetInteractionStats(contentIds.slice(0, 50))
+        const statsData = statsResp.data?.data || statsResp.data || {}
+
         list.forEach(item => {
-          item.commentCount = countMap[item.id] || 0
+          const s = statsData[item.id] || statsData[String(item.id)] || {}
+          setInteraction(item.id, {
+            likeCount: s.likeCount || 0,
+            favoriteCount: s.favoriteCount || 0,
+            commentCount: s.commentCount || 0,
+            hasLiked: !!s.hasLiked,
+            hasFavorited: !!s.hasFavorited
+          })
+
+          const snap = getInteraction(item.id)
+          item.likeCount = snap.likeCount || 0
+          item.favoriteCount = snap.favoriteCount || 0
+          item.commentCount = snap.commentCount || 0
+          item.isLiked = !!snap.hasLiked
+          item.isFavorited = !!snap.hasFavorited
         })
       } catch (error) {
-        console.warn('批量获取评论数量失败:', error)
+        console.warn('批量获取互动统计失败:', error)
       }
     }
 
@@ -552,11 +580,6 @@ const loadContent = async (reset = false) => {
     const userIds = [...new Set(list.map(item => item.userId).filter(id => id))]
     await loadUserProfiles(userIds)
 
-    // 批量检查点赞和收藏状态
-    if (userStore.isLoggedIn) {
-      const contentIds = list.map(item => item.id)
-      await checkContentStatus(contentIds)
-    }
 
     if (list.length < pageSize.value) {
       noMore.value = true
@@ -726,114 +749,38 @@ const handleFollow = async (userId) => {
   }
 }
 
-// 点赞（乐观更新，操作由当前UI状态决定）
+// 点赞（基于互动快照取反 + 乐观更新 + 失败回滚）
 const handleLike = async (item) => {
-  // 检查登录状态并拦截
-  const canProceed = await checkLoginAndIntercept('like', () => {
-    handleLike(item)
-  })
+  const canProceed = await checkLoginAndIntercept('like', () => handleLike(item))
   if (!canProceed) return
 
-  // 根据当前UI状态决定操作（状态驱动，而非点击意图）
-  const currentIsLiked = item.isLiked || false
-  const action = currentIsLiked ? 'unlike' : 'like'
-  const oldLikeCount = item.likeCount || 0
-  
-  // 乐观更新：立即更新UI和缓存
-  item.isLiked = !currentIsLiked
-  item.likeCount = currentIsLiked 
-    ? Math.max(0, oldLikeCount - 1)
-    : oldLikeCount + 1
-  
-  // 更新互动数据缓存
-  const stats = interactionMap.value.get(item.id) || {}
-  interactionMap.value.set(item.id, {
-    ...stats,
-    isLiked: !currentIsLiked,
-    likeCount: item.likeCount
-  })
+  const snapshot = { ...getInteraction(item.id) }
+  const action = snapshot.hasLiked ? 'unlike' : 'like'
+
+  const next = {
+    ...snapshot,
+    hasLiked: !snapshot.hasLiked,
+    likeCount: snapshot.hasLiked ? Math.max(0, (snapshot.likeCount || 0) - 1) : (snapshot.likeCount || 0) + 1
+  }
+
+  // 乐观更新
+  setInteraction(item.id, next)
+  item.isLiked = next.hasLiked
+  item.likeCount = next.likeCount
 
   try {
-    // 使用统一互动接口（如果可用）或现有接口
-    try {
-      const response = await contentApi.interact(item.id, action)
-      // 如果成功，用后端返回值校准
-      if (response.data) {
-        const newStats = response.data.data || response.data
-        if (newStats.likeCount !== undefined) {
-          item.likeCount = newStats.likeCount
-          const cachedStats = interactionMap.value.get(item.id) || {}
-          interactionMap.value.set(item.id, {
-            ...cachedStats,
-            likeCount: newStats.likeCount,
-            isLiked: newStats.hasLiked !== undefined ? newStats.hasLiked : item.isLiked
-          })
-        }
-      }
-    } catch (apiError) {
-      // 如果统一接口不可用，使用现有接口
-      if (currentIsLiked) {
-        await likeApi.unlikeContent(item.id)
-      } else {
-        await likeApi.likeContent(item.id)
-      }
-    }
+    await contentApi.interact(item.id, action)
   } catch (error) {
     console.error('点赞失败:', error)
-    
-    // 智能回滚：根据错误类型处理
-    const statusCode = error.response?.status || error.statusCode
-    
-    if (statusCode === 409) {
-      // 409 冲突：同步最新真实状态
-      try {
-        const statusResponse = await contentApi.batchCheckStatus([item.id])
-        const statusData = statusResponse.data?.data || statusResponse.data || {}
-        const latestStatus = statusData[item.id] || {}
-        
-        item.isLiked = latestStatus.isLiked || false
-        item.likeCount = latestStatus.likeCount || item.likeCount
-        interactionMap.value.set(item.id, {
-          likeCount: latestStatus.likeCount || item.likeCount,
-          commentCount: item.commentCount || 0,
-          favoriteCount: item.favoriteCount || 0,
-          isLiked: latestStatus.isLiked || false,
-          isFavorited: item.isFavorited || false
-        })
-      } catch (refreshError) {
-        console.error('刷新状态失败:', refreshError)
-        // 如果刷新也失败，回滚UI
-        item.isLiked = currentIsLiked
-        item.likeCount = oldLikeCount
-      }
-    } else if (statusCode >= 500 || !statusCode) {
-      // 5xx 或网络错误：回滚UI
-      item.isLiked = currentIsLiked
-      item.likeCount = oldLikeCount
-      const cachedStats = interactionMap.value.get(item.id) || {}
-      interactionMap.value.set(item.id, {
-        ...cachedStats,
-        isLiked: currentIsLiked,
-        likeCount: oldLikeCount
-      })
-      
-      uni.showToast({
-        title: '操作失败，请重试',
-        icon: 'none'
-      })
-    } else {
-      // 其他错误：回滚UI
-      item.isLiked = currentIsLiked
-      item.likeCount = oldLikeCount
-      uni.showToast({
-        title: error.message || '操作失败',
-        icon: 'none'
-      })
-    }
+    // 回滚到完整快照
+    setInteraction(item.id, snapshot)
+    item.isLiked = !!snapshot.hasLiked
+    item.likeCount = snapshot.likeCount || 0
+    uni.showToast({ title: '操作失败，请重试', icon: 'none' })
   }
 }
 
-// 收藏（乐观更新 + 智能回滚，操作由当前UI状态决定）
+// 收藏（基于互动快照取反 + 乐观更新 + 失败回滚）
 const handleFavorite = async (item) => {
   // 检查登录状态并拦截
   const canProceed = await checkLoginAndIntercept('favorite', () => {
@@ -853,10 +800,10 @@ const handleFavorite = async (item) => {
     : oldFavoriteCount + 1
   
   // 更新互动数据缓存
-  const stats = interactionMap.value.get(item.id) || {}
-  interactionMap.value.set(item.id, {
+  const stats = getInteraction(item.id) || {}
+  setInteraction(item.id, {
     ...stats,
-    isFavorited: !currentIsFavorited,
+    hasFavorited: !currentIsFavorited,
     favoriteCount: item.favoriteCount
   })
 
@@ -869,8 +816,8 @@ const handleFavorite = async (item) => {
         const newStats = response.data.data || response.data
         if (newStats.favoriteCount !== undefined) {
           item.favoriteCount = newStats.favoriteCount
-          const cachedStats = interactionMap.value.get(item.id) || {}
-          interactionMap.value.set(item.id, {
+          const cachedStats = getInteraction(item.id) || {}
+          setInteraction(item.id, {
             ...cachedStats,
             favoriteCount: newStats.favoriteCount,
             isFavorited: newStats.hasFavorited !== undefined ? newStats.hasFavorited : item.isFavorited
@@ -900,7 +847,7 @@ const handleFavorite = async (item) => {
         
         item.isFavorited = latestStatus.isFavorited || false
         item.favoriteCount = latestStatus.favoriteCount || item.favoriteCount
-        interactionMap.value.set(item.id, {
+        setInteraction(item.id, {
           likeCount: item.likeCount || 0,
           commentCount: item.commentCount || 0,
           favoriteCount: latestStatus.favoriteCount || item.favoriteCount,
@@ -916,8 +863,8 @@ const handleFavorite = async (item) => {
       // 5xx 或网络错误：回滚UI
       item.isFavorited = currentIsFavorited
       item.favoriteCount = oldFavoriteCount
-      const cachedStats = interactionMap.value.get(item.id) || {}
-      interactionMap.value.set(item.id, {
+      const cachedStats = getInteraction(item.id) || {}
+      setInteraction(item.id, {
         ...cachedStats,
         isFavorited: currentIsFavorited,
         favoriteCount: oldFavoriteCount
@@ -947,7 +894,8 @@ const initialWindowHeight = ref(0) // 初始窗口高度
 const commentInputOffset = ref(0) // 评论输入框偏移量（用于处理输入法）
 
 // 评论映射表（用于快速查找）
-const commentMap = ref(new Map()) // id -> comment
+// 直接复用全局评论缓存，避免出现多个 Map 不同步
+const commentMap = globalCommentMap // id -> comment
 const commentChildrenMap = ref(new Map()) // parentId -> comment[]
 
 // 全局唯一的评论输入框管理
@@ -1132,7 +1080,8 @@ const flattenComments = (allComments, contentId) => {
   })
   
   // 更新全局映射表
-  commentMap.value = new Map([...commentMap.value, ...contentCommentMap])
+  // 使用全局缓存批量写入
+contentCommentMap.forEach((v,k)=> commentMap.value.set(k,v))
   commentChildrenMap.value = new Map([...commentChildrenMap.value, ...contentCommentChildrenMap])
   
   return level1Comments
@@ -1334,8 +1283,8 @@ const sendComment = async (item) => {
   item.commentCount = newCommentCount
   
   // 同步更新互动数据缓存中的commentCount
-  const stats = interactionMap.value.get(item.id) || {}
-  interactionMap.value.set(item.id, {
+  const stats = getInteraction(item.id) || {}
+  setInteraction(item.id, {
     ...stats,
     commentCount: newCommentCount
   })
@@ -1393,8 +1342,8 @@ const sendComment = async (item) => {
     item.commentCount = oldCommentCount
     
     // 回滚互动数据缓存
-    const cachedStats = interactionMap.value.get(item.id) || {}
-    interactionMap.value.set(item.id, {
+    const cachedStats = getInteraction(item.id) || {}
+    setInteraction(item.id, {
       ...cachedStats,
       commentCount: oldCommentCount
     })
@@ -1571,8 +1520,8 @@ const sendReply = async (item, targetComment) => {
   item.commentCount = newCommentCount
   
   // 同步更新互动数据缓存中的commentCount
-  const stats = interactionMap.value.get(item.id) || {}
-  interactionMap.value.set(item.id, {
+  const stats = getInteraction(item.id) || {}
+  setInteraction(item.id, {
     ...stats,
     commentCount: newCommentCount
   })
@@ -1626,8 +1575,8 @@ const sendReply = async (item, targetComment) => {
     item.commentCount = oldCommentCount
     
     // 回滚互动数据缓存
-    const cachedStats = interactionMap.value.get(item.id) || {}
-    interactionMap.value.set(item.id, {
+    const cachedStats = getInteraction(item.id) || {}
+    setInteraction(item.id, {
       ...cachedStats,
       commentCount: oldCommentCount
     })
@@ -1950,8 +1899,8 @@ const deleteComment = async (item, comment) => {
             item.commentCount = newCommentCount
             
             // 同步更新互动数据缓存
-            const stats = interactionMap.value.get(item.id) || {}
-            interactionMap.value.set(item.id, {
+            const stats = getInteraction(item.id) || {}
+            setInteraction(item.id, {
               ...stats,
               commentCount: newCommentCount
             })
@@ -1971,8 +1920,8 @@ const deleteComment = async (item, comment) => {
               item.commentCount = oldCommentCount
               
               // 回滚互动数据缓存
-              const cachedStats = interactionMap.value.get(item.id) || {}
-              interactionMap.value.set(item.id, {
+              const cachedStats = getInteraction(item.id) || {}
+              setInteraction(item.id, {
                 ...cachedStats,
                 commentCount: oldCommentCount
               })
@@ -1995,8 +1944,8 @@ const deleteComment = async (item, comment) => {
           item.commentCount = newCommentCount
           
           // 同步更新互动数据缓存
-          const stats = interactionMap.value.get(item.id) || {}
-          interactionMap.value.set(item.id, {
+          const stats = getInteraction(item.id) || {}
+          setInteraction(item.id, {
             ...stats,
             commentCount: newCommentCount
           })
@@ -2014,8 +1963,8 @@ const deleteComment = async (item, comment) => {
             item.commentCount = oldCommentCount
             
             // 回滚互动数据缓存
-            const cachedStats = interactionMap.value.get(item.id) || {}
-            interactionMap.value.set(item.id, {
+            const cachedStats = getInteraction(item.id) || {}
+            setInteraction(item.id, {
               ...cachedStats,
               commentCount: oldCommentCount
             })

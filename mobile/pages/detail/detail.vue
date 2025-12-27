@@ -35,11 +35,11 @@
 
         <!-- 操作栏 -->
         <view class="action-bar">
-          <view class="action-item" @click="handleLike">
+          <view :class="['action-item', { active: content?.isLiked }]" @click="handleLike">
             <text :class="['icon', { liked: content?.isLiked }]">❤️</text>
             <text class="count">{{ content?.likeCount || 0 }}</text>
           </view>
-          <view class="action-item" @click="handleFavorite">
+          <view :class="['action-item', { active: content?.isFavorited } ]" @click="handleFavorite">
             <text :class="['icon', { favorited: content?.isFavorited }]">⭐</text>
             <text class="count">{{ content?.favoriteCount || 0 }}</text>
           </view>
@@ -185,7 +185,7 @@
             
             <!-- 回复输入框（统一在评论底部） -->
             <view v-if="replyingTo && (replyingTo === comment.id || (comment.allReplies && comment.allReplies.some(r => r.id === replyingTo)))" class="reply-input-box">
-              <text class="reply-prefix">@{{ replyingTo === comment.id ? getUserName(comment.userId) : getUserName(commentMap.value.get(replyingTo)?.userId) }}</text>
+              <text class="reply-prefix">@{{ replyingTo === comment.id ? getUserName(comment.userId) : getUserName(safeGetComment(replyingTo)?.userId) }}</text>
               <input 
                 class="reply-input-field" 
                 v-model="replyInputText"
@@ -217,7 +217,7 @@
           </view>
           
           <!-- 空状态 -->
-          <view v-if="!loadingComments && comments.length === 0" class="empty-comments">
+          <view v-if="!loadingComments && commentCount === 0 && comments.length === 0" class="empty-comments">
             <text>暂无评论，快来抢沙发！</text>
           </view>
         </view>
@@ -228,6 +228,8 @@
 
 <script setup>
 import { ref } from 'vue'
+import { getInteraction, setInteraction } from '../../src/stores/interaction'
+import { safeGetComment } from '../../src/utils/commentCache'
 import { useUserStore } from '../../stores/user'
 import { contentApi, likeApi, favoriteApi, userApi, commentApi } from '../../api/request'
 import { onLoad } from '@dcloudio/uni-app'
@@ -326,6 +328,15 @@ const loadContentDetail = async () => {
     }
     
     content.value = detail
+    // 合并本地持久化的互动状态，确保刷新后能立即恢复
+    const snap = getInteraction(detail.id)
+    if (Object.keys(snap).length) {
+      content.value.likeCount = snap.likeCount ?? content.value.likeCount ?? 0
+      content.value.favoriteCount = snap.favoriteCount ?? content.value.favoriteCount ?? 0
+      content.value.commentCount = snap.commentCount ?? content.value.commentCount ?? 0
+      content.value.isLiked = !!snap.hasLiked
+      content.value.isFavorited = !!snap.hasFavorited
+    }
     commentCount.value = detail.commentCount || 0
     
     // 加载作者信息
@@ -360,6 +371,10 @@ const handleLike = async () => {
   const oldLikeCount = content.value.likeCount || 0
   
   content.value.isLiked = !wasLiked
+  setInteraction(content.value.id, {
+    likeCount: content.value.likeCount,
+    hasLiked: content.value.isLiked
+  })
   content.value.likeCount = wasLiked 
     ? Math.max(0, oldLikeCount - 1)
     : oldLikeCount + 1
@@ -399,6 +414,10 @@ const handleFavorite = async () => {
   const oldFavoriteCount = content.value.favoriteCount || 0
   
   content.value.isFavorited = !wasFavorited
+  setInteraction(content.value.id, {
+    favoriteCount: content.value.favoriteCount,
+    hasFavorited: content.value.isFavorited
+  })
   content.value.favoriteCount = wasFavorited 
     ? Math.max(0, oldFavoriteCount - 1)
     : oldFavoriteCount + 1
@@ -569,10 +588,8 @@ const loadComments = async (page = 1) => {
     commentPage.value = page
     hasMoreComments.value = comments.value.length < total
     
-    // 更新评论数
-    if (page === 1) {
-      commentCount.value = total
-    }
+        // 更新评论数（递归求和，包括子评论）
+    commentCount.value = comments.value.reduce((sum, c) => sum + 1 + (c.allReplies ? c.allReplies.length : 0), 0)
   } catch (error) {
     console.error('加载评论失败:', error)
     uni.showToast({
@@ -984,6 +1001,10 @@ onLoad((options) => {
 .count {
   font-size: 24rpx;
   color: #999;
+}
+.action-item.active .count {
+  color: #2563eb;
+  font-weight: 600;
 }
 
 .time-text {
