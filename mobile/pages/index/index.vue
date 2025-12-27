@@ -37,6 +37,8 @@
         :key="item.id" 
         class="content-card"
       >
+        <!-- 右上角更多按钮 -->
+        <view class="more-btn" @click.stop="openMoreMenu(item)">⋯</view>
         <!-- 用户信息区 -->
         <view class="user-info-header">
           <image 
@@ -119,16 +121,16 @@
           </view>
           <view 
             class="action-item"
+            @click.stop="handleShare(item)"
+          >
+            <text class="action-icon">📤</text>
+          </view>
+          <view 
+            class="action-item comment-btn-align"
             @click.stop="handleComment(item)"
           >
             <text class="action-icon">💬</text>
             <text class="action-count">{{ formatCount(item.commentCount) }}</text>
-          </view>
-          <view 
-            class="action-item action-share"
-            @click.stop="handleShare(item)"
-          >
-            <text class="action-icon">📤</text>
           </view>
         </view>
 
@@ -142,7 +144,7 @@
               class="view-all-comments"
               @click.stop="expandComments(item)"
             >
-              查看全部评论
+              查看更多评论...
             </text>
           </view>
           <text v-else class="no-comments-hint">暂无评论，快来抢沙发！</text>
@@ -457,7 +459,52 @@ const formatCount = (count) => {
 }
 
 // 调试信息
-const showDebug = ref(false) // 生产环境关闭调试面板
+const showDebug = ref(false)
+
+// 打开更多操作菜单
+const openMoreMenu = (item) => {
+  const options = []
+  if (userStore.isLoggedIn && item.userId === userStore.user?.id) {
+    options.push('删除内容')
+  }
+  options.push('转发内容', '复制内容链接')
+
+  uni.showActionSheet({
+    itemList: options,
+    success: (res) => {
+      const choice = options[res.tapIndex]
+      switch (choice) {
+        case '删除内容':
+          handleDeleteContent(item)
+          break
+        case '转发内容':
+          handleShare(item)
+          break
+        case '复制内容链接':
+          uni.setClipboardData({ data: `https://your-domain.com/content/${item.id}` })
+          break
+      }
+    }
+  })
+}
+
+const handleDeleteContent = (item) => {
+  uni.showModal({
+    title: '确认删除',
+    content: '删除后不可恢复，是否继续？',
+    success: async (r) => {
+      if (r.confirm) {
+        try {
+          await contentApi.deleteContent(item.id)
+          contentList.value = contentList.value.filter(c => c.id !== item.id)
+          uni.showToast({ title: '删除成功', icon: 'success' })
+        } catch (e) {
+          uni.showToast({ title: e.message || '删除失败', icon: 'none' })
+        }
+      }
+    }
+  })
+} // 生产环境关闭调试面板
 const apiUrl = ref('http://192.168.0.105:7070/api')
 const errorMsg = ref('')
 
@@ -2108,6 +2155,7 @@ onUnmounted(() => {
 }
 
 .content-card {
+  position: relative;
   background-color: #ffffff;
   margin-bottom: 32rpx; // 16-24px间距，这里用32rpx约等于16px
   padding: 32rpx;
@@ -2304,6 +2352,7 @@ onUnmounted(() => {
 
 // 互动操作区
 .action-bar {
+  column-gap: 32rpx;
   display: flex;
   align-items: center;
   padding-top: 20rpx;
@@ -2841,6 +2890,18 @@ onUnmounted(() => {
   }
 }
 
+.more-btn {
+  position: absolute;
+  top: 32rpx;
+  right: 32rpx;
+  font-size: 40rpx;
+  color: #999;
+  z-index: 10;
+}
+
+.action-bar .comment-btn-align {
+  margin-left: auto;
+}
 </style>
 
 
